@@ -6,43 +6,48 @@
     <UserControl.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVis" />
 
-        <!--  已选按键的小标签：色点 + 名称 + 去掉  -->
-        <DataTemplate x:Key="ChipTemplate">
-            <Border
-                Margin="0,0,8,8"
-                Padding="10,5,6,5"
-                Background="{DynamicResource AccentSoftBrush}"
-                BorderBrush="{DynamicResource AccentSoftBorderBrush}"
-                BorderThickness="1"
-                CornerRadius="14">
-                <StackPanel Orientation="Horizontal">
-                    <Ellipse
-                        Width="8"
-                        Height="8"
-                        Margin="0,0,7,0"
-                        VerticalAlignment="Center"
-                        Fill="{Binding Brush}" />
-                    <TextBlock
-                        VerticalAlignment="Center"
-                        FontSize="12"
-                        Foreground="{DynamicResource InkBrush}"
-                        Text="{Binding Label}" />
-                    <Button
-                        Width="18"
-                        Height="18"
-                        Margin="6,0,0,0"
-                        Padding="0"
-                        VerticalAlignment="Center"
-                        Background="Transparent"
-                        BorderThickness="0"
-                        Command="{Binding DataContext.RemoveKeyCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                        CommandParameter="{Binding Key}"
-                        Content="×"
-                        Cursor="Hand"
-                        FontSize="13"
-                        Foreground="{DynamicResource MutedBrush}" />
-                </StackPanel>
-            </Border>
+        <!--  左侧一栏：一条线一行，整行的背景与描边就是这条线的颜色  -->
+        <DataTemplate x:Key="SeriesTemplate">
+            <Grid Margin="0,0,0,6">
+                <Border
+                    CornerRadius="8"
+                    Background="{Binding Brush}"
+                    Opacity="0.16" />
+                <Border
+                    Padding="10,7,6,7"
+                    BorderBrush="{Binding Brush}"
+                    BorderThickness="1"
+                    CornerRadius="8">
+                    <DockPanel>
+                        <Button
+                            Width="20"
+                            Height="20"
+                            Padding="0"
+                            VerticalAlignment="Center"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            Command="{Binding DataContext.RemoveKeyCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                            CommandParameter="{Binding Key}"
+                            Content="×"
+                            Cursor="Hand"
+                            DockPanel.Dock="Right"
+                            FontSize="13"
+                            Foreground="{DynamicResource MutedBrush}" />
+                        <StackPanel>
+                            <TextBlock
+                                FontSize="12.5"
+                                FontWeight="SemiBold"
+                                Foreground="{DynamicResource InkBrush}"
+                                Text="{Binding Label}" />
+                            <TextBlock
+                                Margin="0,2,0,0"
+                                FontSize="11"
+                                Foreground="{DynamicResource MutedBrush}"
+                                Text="{Binding TotalText}" />
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
+            </Grid>
         </DataTemplate>
     </UserControl.Resources>
 
@@ -50,14 +55,11 @@
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
         <!--  页头  -->
-        <DockPanel
-            Grid.Row="0"
-            Margin="24,18,24,0">
+        <DockPanel Grid.Row="0" Margin="24,18,24,0">
             <StackPanel VerticalAlignment="Center">
                 <TextBlock Style="{StaticResource PageTitle}" Text="按键趋势" />
                 <TextBlock
@@ -97,17 +99,13 @@
                     VerticalAlignment="Center"
                     Style="{StaticResource MutedText}"
                     Text="起" />
-                <DatePicker
-                    Width="140"
-                    SelectedDate="{Binding StartDate, Mode=TwoWay}" />
+                <DatePicker Width="140" SelectedDate="{Binding StartDate, Mode=TwoWay}" />
                 <TextBlock
                     Margin="12,0,6,0"
                     VerticalAlignment="Center"
                     Style="{StaticResource MutedText}"
                     Text="止" />
-                <DatePicker
-                    Width="140"
-                    SelectedDate="{Binding EndDate, Mode=TwoWay}" />
+                <DatePicker Width="140" SelectedDate="{Binding EndDate, Mode=TwoWay}" />
                 <Button
                     Margin="12,0,0,0"
                     Click="OnApplyCustomRange"
@@ -120,93 +118,99 @@
             </StackPanel>
         </Border>
 
-        <!--  工具条：选键 + 已选标签  -->
-        <Border
-            Grid.Row="2"
-            Margin="24,12,24,0"
-            Padding="16,12,16,6"
-            Style="{StaticResource Card}">
-            <DockPanel>
-                <StackPanel
-                    VerticalAlignment="Top"
-                    DockPanel.Dock="Left"
-                    Orientation="Horizontal">
-                    <Button
-                        Height="32"
-                        Padding="16,0"
-                        VerticalAlignment="Top"
-                        Background="{DynamicResource AccentBrush}"
-                        BorderThickness="0"
-                        Click="OnOpenPicker"
-                        Content="＋ 选择按键"
-                        Cursor="Hand"
-                        Foreground="White" />
-                    <Button
-                        Height="32"
-                        Margin="8,0,0,0"
-                        Padding="12,0"
-                        VerticalAlignment="Top"
-                        Click="OnClearKeys"
-                        Content="清空"
-                        Cursor="Hand" />
-                </StackPanel>
+        <!--  主体：左边一栏是已选按键，右边是折线  -->
+        <Grid Grid.Row="2" Margin="24,12,24,20">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="232" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
 
-                <TextBlock
-                    Margin="14,0,0,0"
-                    HorizontalAlignment="Right"
-                    VerticalAlignment="Top"
-                    Style="{StaticResource MutedText}"
-                    Text="{Binding SummaryText}" />
+            <Border
+                Grid.Column="0"
+                Padding="14,12"
+                Style="{StaticResource Card}">
+                <DockPanel>
+                    <TextBlock
+                        DockPanel.Dock="Top"
+                        Style="{StaticResource SectionTitle}"
+                        Text="已选按键" />
 
-                <ItemsControl
-                    Margin="14,0,0,0"
-                    ItemTemplate="{StaticResource ChipTemplate}"
-                    ItemsSource="{Binding Chips}">
-                    <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate>
-                            <WrapPanel />
-                        </ItemsPanelTemplate>
-                    </ItemsControl.ItemsPanel>
-                </ItemsControl>
-            </DockPanel>
-        </Border>
+                    <StackPanel
+                        Margin="0,10,0,0"
+                        DockPanel.Dock="Top"
+                        Orientation="Horizontal">
+                        <Button
+                            Height="30"
+                            Padding="14,0"
+                            Background="{DynamicResource AccentBrush}"
+                            BorderThickness="0"
+                            Click="OnOpenPicker"
+                            Content="＋ 选择"
+                            Cursor="Hand"
+                            Foreground="White" />
+                        <Button
+                            Height="30"
+                            Margin="8,0,0,0"
+                            Padding="12,0"
+                            Click="OnClearKeys"
+                            Content="清空"
+                            Cursor="Hand" />
+                    </StackPanel>
 
-        <!--  折线图  -->
-        <Border
-            Grid.Row="3"
-            Margin="24,12,24,20"
-            Padding="8,10,10,6"
-            Style="{StaticResource Card}">
-            <DockPanel>
-                <TextBlock
-                    Margin="10,0,0,6"
-                    DockPanel.Dock="Top"
-                    Style="{StaticResource MutedText}"
-                    Text="{Binding RangeLabel}" />
-                <views:TrendChartView
-                    EmptyText="先选几个按键，或者这段时间还没有记录"
-                    IsHourly="{Binding IsHourly}"
-                    Labels="{Binding BucketLabels}"
-                    Series="{Binding Series}" />
-            </DockPanel>
-        </Border>
+                    <TextBlock
+                        Margin="0,10,0,0"
+                        DockPanel.Dock="Bottom"
+                        Style="{StaticResource MutedText}"
+                        Text="{Binding SummaryText}"
+                        TextWrapping="Wrap" />
+
+                    <ScrollViewer
+                        Margin="0,12,0,0"
+                        HorizontalScrollBarVisibility="Disabled"
+                        VerticalScrollBarVisibility="Auto">
+                        <ItemsControl
+                            ItemTemplate="{StaticResource SeriesTemplate}"
+                            ItemsSource="{Binding Series}" />
+                    </ScrollViewer>
+                </DockPanel>
+            </Border>
+
+            <Border
+                Grid.Column="1"
+                Margin="12,0,0,0"
+                Padding="10,10,12,8"
+                Style="{StaticResource Card}">
+                <DockPanel>
+                    <TextBlock
+                        Margin="6,0,0,4"
+                        DockPanel.Dock="Top"
+                        Style="{StaticResource MutedText}"
+                        Text="{Binding RangeLabel}" />
+                    <views:TrendChartView
+                        EmptyText="先选几个按键，或者这段时间还没有记录"
+                        IsHourly="{Binding IsHourly}"
+                        Labels="{Binding BucketLabels}"
+                        Series="{Binding Series}" />
+                </DockPanel>
+            </Border>
+        </Grid>
 
         <!--  按键选择面板  -->
         <Border
-            Grid.RowSpan="4"
+            Grid.RowSpan="3"
             Background="#B8000000"
             Visibility="{Binding IsPickerOpen, Converter={StaticResource BoolToVis}}">
             <Border
-                MaxWidth="1240"
-                MaxHeight="980"
-                Margin="40"
+                MaxWidth="1280"
+                MaxHeight="1000"
+                Margin="32"
                 Padding="20,16"
                 HorizontalAlignment="Center"
                 VerticalAlignment="Center"
                 Style="{StaticResource Card}">
                 <DockPanel>
                     <DockPanel
-                        Margin="0,0,0,12"
+                        Margin="0,0,0,10"
                         DockPanel.Dock="Top">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock
@@ -235,17 +239,18 @@
                                 Margin="0,0,0,4"
                                 Style="{StaticResource MutedText}"
                                 Text="键盘" />
-                            <Border Height="180" Padding="2">
+                            <Border Height="320" Padding="2">
                                 <views:KeyboardHeatmapView
                                     x:Name="PickerKeyboard"
+                                    KeyInvoked="OnKeyboardKeyInvoked"
                                     PickerMode="True"
-                                    KeyInvoked="OnKeyboardKeyInvoked" />
+                                    SimpleMode="True" />
                             </Border>
 
                             <Grid Margin="0,14,0,0">
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="0.42*" />
-                                    <ColumnDefinition Width="0.58*" />
+                                    <ColumnDefinition Width="0.4*" />
+                                    <ColumnDefinition Width="0.6*" />
                                 </Grid.ColumnDefinitions>
 
                                 <StackPanel Grid.Column="0">
@@ -253,12 +258,13 @@
                                         Margin="0,0,0,4"
                                         Style="{StaticResource MutedText}"
                                         Text="鼠标" />
-                                    <Border Height="260" Padding="2">
+                                    <Border Height="250" Padding="2">
                                         <Viewbox Stretch="Uniform">
                                             <views:MouseShapeView
                                                 x:Name="PickerMouse"
+                                                KeyInvoked="OnMouseKeyInvoked"
                                                 PickerMode="True"
-                                                KeyInvoked="OnMouseKeyInvoked" />
+                                                SimpleMode="True" />
                                         </Viewbox>
                                     </Border>
                                 </StackPanel>
@@ -270,12 +276,13 @@
                                         Margin="0,0,0,4"
                                         Style="{StaticResource MutedText}"
                                         Text="手柄" />
-                                    <Border Height="260" Padding="2">
+                                    <Border Height="250" Padding="2">
                                         <Viewbox Stretch="Uniform">
                                             <views:GamepadShapeView
                                                 x:Name="PickerGamepad"
+                                                KeyInvoked="OnGamepadKeyInvoked"
                                                 PickerMode="True"
-                                                KeyInvoked="OnGamepadKeyInvoked" />
+                                                SimpleMode="True" />
                                         </Viewbox>
                                     </Border>
                                 </StackPanel>

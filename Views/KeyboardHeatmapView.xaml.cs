@@ -76,6 +76,23 @@ public partial class KeyboardHeatmapView : UserControl
         set => SetValue(SelectedKeysProperty, value);
     }
 
+    /// <summary>
+    /// 朴素模式：不画热力色、不显示次数，只写键名（选择面板用）。
+    /// 选中的键用主题色填满。
+    /// </summary>
+    public static readonly DependencyProperty SimpleModeProperty = DependencyProperty.Register(
+        nameof(SimpleMode),
+        typeof(bool),
+        typeof(KeyboardHeatmapView),
+        new PropertyMetadata(false, (d, _) => ((KeyboardHeatmapView)d).Refresh())
+    );
+
+    public bool SimpleMode
+    {
+        get => (bool)GetValue(SimpleModeProperty);
+        set => SetValue(SimpleModeProperty, value);
+    }
+
     /// <summary>选择模式下点了某个键，参数是键 id。</summary>
     public event EventHandler<string>? KeyInvoked;
 
@@ -232,10 +249,26 @@ public partial class KeyboardHeatmapView : UserControl
                 ? (ThemeService.HeatIdle, ThemeService.MutedInk)
                 : Heat(t);
 
-            cap.Border.Background = new SolidColorBrush(bg);
-
             bool picked =
                 PickerMode && SelectedKeys is not null && SelectedKeys.Contains(cap.Def.Id);
+
+            // 选择面板里不显示热力，只用来挑键：朴素底 + 键名，选中的整块刷主题色
+            if (SimpleMode)
+            {
+                var accent = ThemeService.Accent;
+                cap.Border.Background = new SolidColorBrush(picked ? accent : bg);
+                cap.Border.BorderBrush = new SolidColorBrush(picked ? accent : BorderIdle);
+                cap.Border.BorderThickness = new Thickness(picked ? 2 : 1);
+                cap.NameText.Foreground = new SolidColorBrush(
+                    picked ? ThemeService.HeatText(accent) : ThemeService.HeatText(bg)
+                );
+                cap.SubText.Visibility = Visibility.Collapsed;
+                cap.CountText.Visibility = Visibility.Collapsed;
+                continue;
+            }
+
+            cap.SubText.Visibility = Visibility.Visible;
+            cap.Border.Background = new SolidColorBrush(bg);
             cap.Border.BorderBrush = new SolidColorBrush(
                 picked
                     ? ThemeService.Accent
@@ -255,6 +288,7 @@ public partial class KeyboardHeatmapView : UserControl
         }
 
         int total = counts.Values.Sum();
+        SummaryText.Visibility = SimpleMode ? Visibility.Collapsed : Visibility.Visible;
         SummaryText.Text =
             $"总计 {NumberFormatService.Format(total)} 次 · 已覆盖 {counts.Count(kv => kv.Value > 0)} 个键";
     }
@@ -332,6 +366,8 @@ public partial class KeyboardHeatmapView : UserControl
                 BorderBrush = new SolidColorBrush(BorderIdle),
                 BorderThickness = new Thickness(1, 1, 1, 2),
                 Child = content,
+                RenderTransformOrigin = new System.Windows.Point(0.5, 0.5),
+                RenderTransform = new System.Windows.Media.ScaleTransform(1, 1),
             };
 
             Canvas.SetLeft(border, (def.Col + Pad) * U);
@@ -346,6 +382,23 @@ public partial class KeyboardHeatmapView : UserControl
                     return;
                 KeyInvoked?.Invoke(this, keyId);
                 e.Handled = true;
+            };
+            border.MouseEnter += (_, _) =>
+            {
+                if (!PickerMode)
+                    return;
+                border.BorderBrush = new SolidColorBrush(ThemeService.Accent) { Opacity = 0.75 };
+                border.BorderThickness = new Thickness(2);
+                if (border.RenderTransform is System.Windows.Media.ScaleTransform scale)
+                    (scale.ScaleX, scale.ScaleY) = (1.04, 1.04);
+            };
+            border.MouseLeave += (_, _) =>
+            {
+                if (!PickerMode)
+                    return;
+                if (border.RenderTransform is System.Windows.Media.ScaleTransform scale)
+                    (scale.ScaleX, scale.ScaleY) = (1, 1);
+                Refresh(); // 键帽是复用的，直接重刷一次就能恢复到该有的样子
             };
 
             _caps.Add(new Cap(def, border, name, sub, countText));

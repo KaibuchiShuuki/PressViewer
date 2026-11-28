@@ -6,11 +6,13 @@ using Color = System.Windows.Media.Color;
 namespace PressViewer.Views;
 
 /// <summary>
-/// 折线配色：第一条用主题色，其余围绕主题色旋转色相，保证同一套主题下互相能区分。
+/// 折线配色：第一条用主题色，其余用手挑的一组色相，彼此拉得开。
+/// 不用「主题色 + 小幅偏移」——薄荷汽水那种青色偏 +30° 还是青，两条线看着一样。
 /// </summary>
 public static class TrendPalette
 {
-    private static readonly double[] HueOffsets = { 0, 32, -34, 66, -68, 100, -102, 140 };
+    /// <summary>除第一条外的固定色相（橙、紫、蓝、玫红、黄绿、红、青）。</summary>
+    private static readonly double[] Hues = { 28, 276, 205, 330, 92, 0, 188 };
 
     public static Color For(int index, bool dark)
     {
@@ -18,37 +20,16 @@ public static class TrendPalette
         if (index == 0)
             return accent;
 
-        int step = (index - 1) % HueOffsets.Length;
-        int cycle = (index - 1) / HueOffsets.Length;
-        double offset = HueOffsets[step] + cycle * 18;
-        double saturation = dark ? 0.62 : 0.72;
-        double value = dark ? 0.96 : 0.78;
-        return FromHsv((Hue(accent) + offset + 360) % 360, saturation, value);
+        int step = (index - 1) % Hues.Length;
+        int cycle = (index - 1) / Hues.Length;
+        // 同一色相重复使用时，靠饱和度和明度再拉开一点
+        double saturation = (dark ? 0.68 : 0.76) - cycle * 0.12;
+        double value = (dark ? 0.96 : 0.76) - cycle * 0.1;
+        return FromHsv((Hues[step] + cycle * 9) % 360, saturation, value);
     }
 
     /// <summary>悬浮提示里的文字色：亮底用深字。</summary>
     public static Color TextOn(Color background) => ThemeService.HeatText(background);
-
-    private static double Hue(Color c)
-    {
-        double r = c.R / 255.0,
-            g = c.G / 255.0,
-            b = c.B / 255.0;
-        double max = Math.Max(r, Math.Max(g, b));
-        double min = Math.Min(r, Math.Min(g, b));
-        double delta = max - min;
-        if (delta <= 0.0001)
-            return 0;
-
-        double h;
-        if (Math.Abs(max - r) < 0.0001)
-            h = 60 * (((g - b) / delta) % 6);
-        else if (Math.Abs(max - g) < 0.0001)
-            h = 60 * ((b - r) / delta + 2);
-        else
-            h = 60 * ((r - g) / delta + 4);
-        return (h + 360) % 360;
-    }
 
     private static Color FromHsv(double h, double s, double v)
     {

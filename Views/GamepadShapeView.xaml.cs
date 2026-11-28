@@ -139,10 +139,53 @@ public partial class GamepadShapeView : UserControl
 
     public event EventHandler<string>? KeyInvoked;
 
+    /// <summary>
+    /// 朴素模式（选择面板用）：不画热力色、不显示次数，只在键上写名字；
+    /// 选中的键刷成主题色。
+    /// </summary>
+    public static readonly DependencyProperty SimpleModeProperty = DependencyProperty.Register(
+        nameof(SimpleMode),
+        typeof(bool),
+        typeof(GamepadShapeView),
+        new PropertyMetadata(false, (d, _) => ((GamepadShapeView)d).Refresh(force: true))
+    );
+
+    public bool SimpleMode
+    {
+        get => (bool)GetValue(SimpleModeProperty);
+        set => SetValue(SimpleModeProperty, value);
+    }
+
+    /// <summary>从命中的元素往上找，看点到的是哪个键。</summary>
+    private static string? HitId(object? source)
+    {
+        var node = source as DependencyObject;
+        while (node is not null)
+        {
+            if (node is FrameworkElement fe && fe.Tag is string id)
+                return id;
+            node = System.Windows.Media.VisualTreeHelper.GetParent(node);
+        }
+        return null;
+    }
+
     public GamepadShapeView()
     {
         InitializeComponent();
         _root = Root;
+
+        // 点在键面或数字上都会冒泡到画布，这里统一判定落到哪个键
+        _root.MouseLeftButtonDown += (_, e) =>
+        {
+            if (!PickerMode)
+                return;
+            if (HitId(e.OriginalSource) is string id)
+            {
+                KeyInvoked?.Invoke(this, id);
+                e.Handled = true;
+            }
+        };
+
         Loaded += (_, _) =>
         {
             if (!_subscribed)
@@ -177,8 +220,10 @@ public partial class GamepadShapeView : UserControl
     private void OnThemeChanged()
     {
         _dirty = true;
-        Refresh();
+        Refresh(force: true);
     }
+
+    private string _signature = string.Empty;
 
     private void OnLayoutChanged()
     {
@@ -205,6 +250,18 @@ public partial class GamepadShapeView : UserControl
             _builtDark = ThemeService.IsDark;
         }
 
+        // 数据没变就不重画（否则 700ms 的轮询会把悬停效果冲掉）
+        var sig = new System.Text.StringBuilder();
+        foreach (var v in _visuals)
+            sig.Append(CountOf(v.Key.Id)).Append(',');
+        sig.Append(PickerMode).Append(SimpleMode).Append(ThemeService.IsDark);
+        if (SelectedKeys is not null)
+            sig.Append(string.Join(",", SelectedKeys));
+        string signature = sig.ToString();
+        if (!force && signature == _signature)
+            return;
+        _signature = signature;
+
         int max = 1;
         int min = int.MaxValue;
         if (ItemsSource != null)
@@ -226,6 +283,29 @@ public partial class GamepadShapeView : UserControl
         {
             int count = CountOf(v.Key.Id);
             var (bg, fg) = ThemeService.Heat(count, max, _heatMin);
+
+            bool picked =
+                PickerMode && SelectedKeys is not null && SelectedKeys.Contains(v.Key.Id);
+            var accent = ThemeService.Accent;
+            var idle = ThemeService.HeatIdle;
+
+            if (SimpleMode)
+            {
+                // 选择面板：统一底色、不写次数，只留键名；选中的键刷主题色
+                SetPlateFill(v.Plate, new SolidColorBrush(picked ? accent : idle));
+                v.Number.Visibility = Visibility.Collapsed;
+                v.Label.Visibility = Visibility.Visible;
+                v.Label.Foreground = new SolidColorBrush(
+                    picked ? ThemeService.HeatText(accent) : ThemeService.HeatText(idle)
+                );
+                LayoutLabelOnly(v);
+
+                var pickBrush = new SolidColorBrush(picked ? accent : ThemeService.Blend(idle, ThemeService.MutedInk, dark ? 0.6 : 0.4));
+                ApplyPlateBorder(v, pickBrush, picked ? 2.6 : 1.5);
+                continue;
+            }
+
+            v.Number.Visibility = Visibility.Visible;
             SetPlateFill(v.Plate, Grad3(bg, dark));
             v.Number.Text = NumberFormatService.Format(count);
             v.Number.Foreground = new SolidColorBrush(
@@ -236,27 +316,46 @@ public partial class GamepadShapeView : UserControl
                 ThemeService.Blend(ThemeService.HeatText(bg), bg, 0.3)
             );
 
-            // 选择模式：已选的键描主题色边
-            bool picked =
-                PickerMode && SelectedKeys is not null && SelectedKeys.Contains(v.Key.Id);
             var borderColor = new SolidColorBrush(
                 picked
                     ? ThemeService.Accent
                     : ThemeService.Blend(ThemeService.HeatIdle, ThemeService.MutedInk, dark ? 0.6 : 0.4)
             );
-            if (v.Plate is Border border)
-            {
-                border.BorderBrush = borderColor;
-                border.BorderThickness = new Thickness(picked ? 2.6 : 1.5);
-            }
-            else if (v.Plate is System.Windows.Shapes.Path path)
-            {
-                path.Stroke = borderColor;
-                path.StrokeThickness = picked ? 2.6 : 1.5;
-            }
+            ApplyPlateBorder(v, borderColor, picked ? 2.6 : 1.5);
 
             LayoutNumber(v);
         }
+    }
+
+    /// <summary>键面/边框：圆形用 Path、方形用 Border，两种都设一遍。</summary>
+    private static void ApplyPlateBorder(KeyVisual v, Brush brush, double thickness)
+    {
+        if (v.Plate is Border border)
+        {
+            border.BorderBrush = brush;
+            border.BorderThickness = new Thickness(thickness);
+        }
+        else if (v.Plate is System.Windows.Shapes.Path path)
+        {
+            path.Stroke = brush;
+            path.StrokeThickness = thickness;
+        }
+    }
+
+    /// <summary>朴素模式下只有键名，居中放大。</summary>
+    private void LayoutLabelOnly(KeyVisual v)
+    {
+        var key = v.Key;
+        v.Label.TextAlignment = TextAlignment.Center;
+        v.Label.FontSize = key.Circle
+            ? Math.Clamp(key.Width * 0.30, 10, 24)
+            : Math.Clamp(Math.Min(key.Width, key.Height) * 0.34, 10, 24);
+        v.Label.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        var box = v.Label.DesiredSize;
+        if (box.Width <= 0.5 || box.Height <= 0.5)
+            box = TextSize(v.Label);
+        Canvas.SetLeft(v.Label, key.Left + (key.Width - box.Width) / 2);
+        Canvas.SetTop(v.Label, key.Top + (key.Height - box.Height) / 2);
     }
 
     // ---------- 构建 ----------
@@ -367,18 +466,53 @@ public partial class GamepadShapeView : UserControl
             };
             _root.Children.Add(number);
 
-            _visuals.Add(new KeyVisual(key, plate, number, label));
+            var visual = new KeyVisual(key, plate, number, label);
+            _visuals.Add(visual);
 
-            string keyId = key.Id;
+            // 标记好 id，点击落在键面或数字上都会冒泡到画布统一处理
+            plate.Tag = key.Id;
             plate.Cursor = System.Windows.Input.Cursors.Hand;
-            plate.MouseLeftButtonDown += (_, e) =>
+            plate.MouseEnter += (_, _) =>
             {
                 if (!PickerMode)
                     return;
-                KeyInvoked?.Invoke(this, keyId);
-                e.Handled = true;
+                ApplyPlateBorder(
+                    visual,
+                    new SolidColorBrush(ThemeService.Accent) { Opacity = 0.75 },
+                    2.4
+                );
+                plate.Opacity = 0.95;
+                if (plate.RenderTransform is System.Windows.Media.ScaleTransform scale)
+                    (scale.ScaleX, scale.ScaleY) = (1.04, 1.04);
+            };
+            plate.MouseLeave += (_, _) =>
+            {
+                plate.Opacity = 1;
+                if (plate.RenderTransform is System.Windows.Media.ScaleTransform scale)
+                    (scale.ScaleX, scale.ScaleY) = (1, 1);
+                if (PickerMode)
+                    RestorePlateBorder(visual);
             };
         }
+    }
+
+    /// <summary>悬停结束：按「是否已选」把描边改回常规样式，不重建整张图。</summary>
+    private void RestorePlateBorder(KeyVisual v)
+    {
+        bool picked = PickerMode && SelectedKeys is not null && SelectedKeys.Contains(v.Key.Id);
+        ApplyPlateBorder(
+            v,
+            new SolidColorBrush(
+                picked
+                    ? ThemeService.Accent
+                    : ThemeService.Blend(
+                        ThemeService.HeatIdle,
+                        ThemeService.MutedInk,
+                        ThemeService.IsDark ? 0.6 : 0.4
+                    )
+            ),
+            picked ? 2.6 : 1.5
+        );
     }
 
     /// <summary>手柄形：肩键压在肩峰上，左摇杆 + 十字在左，ABXY + 右摇杆在右，Back / Start 并排在中间。</summary>
@@ -601,17 +735,20 @@ public partial class GamepadShapeView : UserControl
         Brush? strokeBrush = stroke is { } s ? new SolidColorBrush(s) : null;
         if (key.Circle)
         {
-            return new Ellipse
+            var ellipse = new Ellipse
             {
                 Width = key.Width,
                 Height = key.Height,
                 Fill = fill,
                 Stroke = strokeBrush,
                 StrokeThickness = thickness,
+                RenderTransformOrigin = new Point(0.5, 0.5),
+                RenderTransform = new ScaleTransform(1, 1),
             };
+            return ellipse;
         }
 
-        return new Border
+        var plate = new Border
         {
             Width = key.Width,
             Height = key.Height,
@@ -619,7 +756,10 @@ public partial class GamepadShapeView : UserControl
             Background = fill,
             BorderBrush = strokeBrush,
             BorderThickness = new Thickness(thickness),
+            RenderTransformOrigin = new Point(0.5, 0.5),
+            RenderTransform = new ScaleTransform(1, 1),
         };
+        return plate;
     }
 
     private static System.Windows.Shapes.Path MakePath(string data, Brush? fill, Color? stroke, double thickness) =>

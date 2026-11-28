@@ -91,25 +91,97 @@ public partial class MouseShapeView : UserControl
 
     public event EventHandler<string>? KeyInvoked;
 
+    /// <summary>
+    /// 朴素模式（选择面板用）：不画热力色、不显示次数，只在键上写名字；
+    /// 选中的那块刷成主题色。
+    /// </summary>
+    public static readonly DependencyProperty SimpleModeProperty = DependencyProperty.Register(
+        nameof(SimpleMode),
+        typeof(bool),
+        typeof(MouseShapeView),
+        new PropertyMetadata(false, (d, _) => ((MouseShapeView)d).Redraw())
+    );
+
+    public bool SimpleMode
+    {
+        get => (bool)GetValue(SimpleModeProperty);
+        set => SetValue(SimpleModeProperty, value);
+    }
+
     private bool IsPicked(string id) =>
         PickerMode && SelectedKeys is not null && SelectedKeys.Contains(id);
 
-    private void WirePick(System.Windows.FrameworkElement element, string id)
+    /// <summary>把这块按键标记成可点的：点击落在它（或它的数字）上都会冒泡上来。</summary>
+    private void WirePick(FrameworkElement element, string id)
     {
+        element.Tag = id;
         element.Cursor = System.Windows.Input.Cursors.Hand;
-        element.MouseLeftButtonDown += (_, e) =>
+
+        // 悬停：只改这一块的描边，不整体重绘，免得被定时器清掉
+        element.RenderTransformOrigin = new System.Windows.Point(0.5, 0.5);
+        element.RenderTransform = new System.Windows.Media.ScaleTransform(1, 1);
+        element.MouseEnter += (_, _) =>
         {
             if (!PickerMode)
                 return;
-            KeyInvoked?.Invoke(this, id);
-            e.Handled = true;
+            var accent = new SolidColorBrush(ThemeService.Accent) { Opacity = 0.75 };
+            if (element is Border b)
+            {
+                b.BorderBrush = accent;
+                b.BorderThickness = new Thickness(2.4);
+            }
+            else if (element is System.Windows.Shapes.Path p)
+            {
+                p.Stroke = accent;
+                p.StrokeThickness = 2.4;
+            }
+            element.Opacity = 0.95;
+            if (element.RenderTransform is System.Windows.Media.ScaleTransform scale)
+                (scale.ScaleX, scale.ScaleY) = (1.04, 1.04);
         };
+        element.MouseLeave += (_, _) =>
+        {
+            element.Opacity = 1;
+            if (element.RenderTransform is System.Windows.Media.ScaleTransform scale)
+                (scale.ScaleX, scale.ScaleY) = (1, 1);
+            Redraw(force: true);
+        };
+    }
+
+    private string _signature = string.Empty;
+
+    /// <summary>悬停提示会临时改描边，用 force 跳过「内容没变就不重绘」的判定。</summary>
+
+    /// <summary>从命中的元素往上找，看点到的是哪一块按键。</summary>
+    private static string? HitId(object? source)
+    {
+        var node = source as DependencyObject;
+        while (node is not null)
+        {
+            if (node is FrameworkElement fe && fe.Tag is string id)
+                return id;
+            node = System.Windows.Media.VisualTreeHelper.GetParent(node);
+        }
+        return null;
     }
 
     public MouseShapeView()
     {
         InitializeComponent();
         _root = Root;
+
+        // 点在按键或它的数字上都会冒泡到画布，这里统一判定落到哪一块
+        _root.MouseLeftButtonDown += (_, e) =>
+        {
+            if (!PickerMode)
+                return;
+            if (HitId(e.OriginalSource) is string id)
+            {
+                KeyInvoked?.Invoke(this, id);
+                e.Handled = true;
+            }
+        };
+
         Loaded += (_, _) =>
         {
             if (!_subscribed)
@@ -138,21 +210,31 @@ public partial class MouseShapeView : UserControl
         };
     }
 
-    private void OnThemeChanged() => Redraw();
+    private void OnThemeChanged() => Redraw(force: true);
 
     private int CountOf(string key) => ItemsSource?.FirstOrDefault(x => x.Key == key)?.Count ?? 0;
 
-    private void Redraw()
+    private void Redraw(bool force = false)
     {
         if (!IsLoaded)
             return;
 
-        _root.Children.Clear();
         bool dark = ThemeService.IsDark;
 
         int left = CountOf("Left");
         int middle = CountOf("Middle");
         int right = CountOf("Right");
+
+        // 内容没变就别重建（700ms 的轮询会白白冲掉悬停效果）
+        string signature =
+            $"{left}|{middle}|{right}|{dark}|{PickerMode}|{SimpleMode}|"
+            + string.Join(",", SelectedKeys ?? Array.Empty<string>());
+        if (!force && signature == _signature)
+            return;
+        _signature = signature;
+
+        _root.Children.Clear();
+
         int max = new[] { 1, left, middle, right }.Max();
         int min = new[] { left, middle, right }.Where(v => v > 0).DefaultIfEmpty(1).Min();
 
@@ -177,36 +259,79 @@ public partial class MouseShapeView : UserControl
         // 左键 / 右键
         var (leftBg, leftFg) = ThemeService.Heat(left, max, min);
         var (rightBg, rightFg) = ThemeService.Heat(right, max, min);
+
+        // 选择面板里不上热力色：三块都用同一个底，只靠名字辨认
+        if (SimpleMode)
+        {
+            Color idle = ThemeService.HeatIdle;
+            Color names = ThemeService.HeatText(idle);
+            leftBg = rightBg = idle;
+            leftFg = rightFg = names;
+        }
+
         AddKey(LeftKeyData, leftBg, outline, dark, out var leftPlate);
         AddKey(RightKeyData, rightBg, outline, dark, out var rightPlate);
 
         // 滚轮（中键）：加宽的口袋，数字可折行
         DrawWheel(middle, max, min, dark, outline, out var wheelPlate);
 
-        // 选择模式：三块按键都可点，已选的描主题色边
+        // 三块按键都可点：标记好 id，点击会冒泡到画布统一处理
         WirePick(leftPlate, "Left");
         WirePick(rightPlate, "Right");
         WirePick(wheelPlate, "Middle");
+
+        var accentBrush = new SolidColorBrush(ThemeService.Accent);
         if (PickerMode)
         {
-            var accent = new SolidColorBrush(ThemeService.Accent);
             if (IsPicked("Left"))
             {
-                leftPlate.Stroke = accent;
+                leftPlate.Fill = SimpleMode ? accentBrush : leftPlate.Fill;
+                leftPlate.Stroke = accentBrush;
                 leftPlate.StrokeThickness = 2.8;
             }
             if (IsPicked("Right"))
             {
-                rightPlate.Stroke = accent;
+                rightPlate.Fill = SimpleMode ? accentBrush : rightPlate.Fill;
+                rightPlate.Stroke = accentBrush;
                 rightPlate.StrokeThickness = 2.8;
             }
             if (IsPicked("Middle"))
-                wheelPlate.BorderBrush = accent;
+            {
+                if (SimpleMode)
+                    wheelPlate.Background = accentBrush;
+                wheelPlate.BorderBrush = accentBrush;
+                wheelPlate.BorderThickness = new Thickness(2.8);
+            }
+        }
+
+        if (SimpleMode)
+        {
+            // 不写次数，只写名字；选中那块用反色字压主题色
+            AddCaption("左键", 112, 156, leftFg, 22);
+            AddCaption("右键", 248, 156, rightFg, 22);
+            return;
         }
 
         // 左右键数字：贴着外侧居中，纵向略偏下，避开中间的滚轮
         AddNumber(NumberFormatService.Format(left), 112, 178, leftFg, leftBg, 84, 30);
         AddNumber(NumberFormatService.Format(right), 248, 178, rightFg, rightBg, 84, 30);
+    }
+
+    /// <summary>朴素模式下的按键名，居中放在指定位置。</summary>
+    private void AddCaption(string text, double cx, double cy, Color fg, double size)
+    {
+        var block = new TextBlock
+        {
+            Text = text,
+            FontSize = size,
+            FontWeight = FontWeights.Normal,
+            Foreground = new SolidColorBrush(fg),
+            IsHitTestVisible = false,
+        };
+        _root.Children.Add(block);
+        var box = TextSize(block);
+        Canvas.SetLeft(block, cx - box.Width / 2);
+        Canvas.SetTop(block, cy - box.Height / 2);
     }
 
     private void AddKey(string data, Color bg, Color outline, bool dark, out Path plate)
@@ -232,7 +357,8 @@ public partial class MouseShapeView : UserControl
         double x = MidX - w / 2;
         const double y = 32;
 
-        var (bg, heatFg) = ThemeService.Heat(count, max, min);
+        var (heatBg, heatFg) = ThemeService.Heat(count, max, min);
+        Color bg = SimpleMode ? ThemeService.HeatIdle : heatBg;
         Color fg = ThemeService.HeatText(bg);
 
         var shadow = new Border
@@ -263,6 +389,25 @@ public partial class MouseShapeView : UserControl
         wheel = plate;
 
         // 轮面靠三段渐变本身出体积，不再叠竖向高光条（那条细线看着像多余的缝）
+
+        if (SimpleMode)
+        {
+            // 朴素模式：滚轮上只写「中键」，竖排两个字
+            var caption = new TextBlock
+            {
+                Text = "中\n键",
+                FontSize = 11,
+                TextAlignment = TextAlignment.Center,
+                Foreground = new SolidColorBrush(fg),
+                IsHitTestVisible = false,
+            };
+            caption.LineHeight = Math.Round(caption.FontSize * 1.2, 1);
+            _root.Children.Add(caption);
+            var csize = TextSize(caption);
+            Canvas.SetLeft(caption, x + w / 2 - csize.Width / 2);
+            Canvas.SetTop(caption, y + h / 2 - csize.Height / 2);
+            return;
+        }
 
         var text = NumberFormatService.Format(count);
         var lines = WrapDigits(text, 4);

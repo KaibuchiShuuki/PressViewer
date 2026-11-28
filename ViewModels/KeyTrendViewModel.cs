@@ -33,6 +33,9 @@ public sealed class TrendSeries
 
     public required Color Color { get; init; }
 
+    /// <summary>和这条线同色的画刷，左侧列表的色块与描边用它。</summary>
+    public required Brush Brush { get; init; }
+
     public string Label => Key.Label;
 
     public int Total => Values.Where(v => v.HasValue).Sum(v => v!.Value);
@@ -355,6 +358,7 @@ public partial class KeyTrendViewModel : ViewModelBase
                     Key = key,
                     Values = values,
                     Color = color,
+                    Brush = brush,
                 }
             );
         }
