@@ -205,13 +205,12 @@
             Grid.RowSpan="3"
             Background="#B8000000"
             Visibility="{Binding IsPickerOpen, Converter={StaticResource BoolToVis}}">
+            <!--  高度交给外层撑满（Margin 留白），内容再高也只会让内部 ScrollViewer 滚动，不会超出窗口  -->
             <Border
                 MaxWidth="1280"
-                MaxHeight="1000"
                 Margin="32"
                 Padding="20,16"
                 HorizontalAlignment="Center"
-                VerticalAlignment="Center"
                 Style="{StaticResource Card}">
                 <DockPanel>
                     <DockPanel

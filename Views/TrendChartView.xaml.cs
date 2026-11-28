@@ -536,7 +536,12 @@ public partial class TrendChartView : UserControl
             double magnitude = Math.Pow(10, exp);
             foreach (double mantissa in mantissas)
             {
-                int step = (int)Math.Round(mantissa * magnitude);
+                double raw = mantissa * magnitude;
+                // 次数只能是整数，1.25 / 12.5 这种落不到整数的比例直接跳过
+                if (Math.Abs(raw - Math.Round(raw)) > 1e-9)
+                    continue;
+
+                int step = (int)Math.Round(raw);
                 if (step < 1)
                     continue;
 
