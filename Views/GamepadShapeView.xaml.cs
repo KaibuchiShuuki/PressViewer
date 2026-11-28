@@ -225,6 +225,9 @@ public partial class GamepadShapeView : UserControl
 
     private string _signature = string.Empty;
 
+    /// <summary>当前鼠标悬停的按键 id。存在字段里，重绘后再补一次高亮，就能一直保持。</summary>
+    private string? _hoverId;
+
     private void OnLayoutChanged()
     {
         _dirty = true;
@@ -324,6 +327,19 @@ public partial class GamepadShapeView : UserControl
             ApplyPlateBorder(v, borderColor, picked ? 2.6 : 1.5);
 
             LayoutNumber(v);
+        }
+
+        // 重绘之后补一次悬停高亮，否则数据一变高亮就没了
+        if (PickerMode && _hoverId is not null)
+        {
+            foreach (var v in _visuals)
+            {
+                if (v.Key.Id == _hoverId)
+                {
+                    ApplyHoverVisual(v);
+                    break;
+                }
+            }
         }
     }
 
@@ -445,6 +461,7 @@ public partial class GamepadShapeView : UserControl
             );
             Canvas.SetLeft(gloss, key.Left);
             Canvas.SetTop(gloss, key.Top);
+            gloss.IsHitTestVisible = false; // 高光盖在键面上，不参与命中，否则点击落到它身上就找不到按键
             _root.Children.Add(gloss);
 
             double labelSize = Math.Clamp(Math.Min(key.Width, key.Height) * 0.17, 8, 14);
@@ -474,26 +491,27 @@ public partial class GamepadShapeView : UserControl
             plate.Cursor = System.Windows.Input.Cursors.Hand;
             plate.MouseEnter += (_, _) =>
             {
-                if (!PickerMode)
+                if (!PickerMode || _hoverId == key.Id)
                     return;
-                ApplyPlateBorder(
-                    visual,
-                    new SolidColorBrush(ThemeService.Accent) { Opacity = 0.75 },
-                    2.4
-                );
-                plate.Opacity = 0.95;
-                if (plate.RenderTransform is System.Windows.Media.ScaleTransform scale)
-                    (scale.ScaleX, scale.ScaleY) = (1.04, 1.04);
+                _hoverId = key.Id;
+                ApplyHoverVisual(visual);
             };
             plate.MouseLeave += (_, _) =>
             {
+                if (!PickerMode || _hoverId != key.Id)
+                    return;
+                _hoverId = null;
                 plate.Opacity = 1;
-                if (plate.RenderTransform is System.Windows.Media.ScaleTransform scale)
-                    (scale.ScaleX, scale.ScaleY) = (1, 1);
-                if (PickerMode)
-                    RestorePlateBorder(visual);
+                RestorePlateBorder(visual);
             };
         }
+    }
+
+    /// <summary>悬停高亮：只改描边和透明度，不重建，避免元素被换掉后立刻触发 MouseLeave。</summary>
+    private void ApplyHoverVisual(KeyVisual v)
+    {
+        ApplyPlateBorder(v, new SolidColorBrush(ThemeService.Accent) { Opacity = 0.75 }, 2.6);
+        v.Plate.Opacity = 0.95;
     }
 
     /// <summary>悬停结束：按「是否已选」把描边改回常规样式，不重建整张图。</summary>

@@ -32,6 +32,9 @@ public partial class KeyboardHeatmapView : UserControl
     private const int Columns = 22;
 
     private readonly List<Cap> _caps = new();
+
+    /// <summary>当前鼠标悬停的键 id。存下来而不是直接改属性，重绘时才不会被冲掉。</summary>
+    private string? _hoverId;
     private DispatcherTimer? _timer;
 
     /// <summary>外部提供的按键计数集合；为空时退回 DataContext 的 KeyCounterViewModel.KeyCounts。</summary>
@@ -251,16 +254,22 @@ public partial class KeyboardHeatmapView : UserControl
 
             bool picked =
                 PickerMode && SelectedKeys is not null && SelectedKeys.Contains(cap.Def.Id);
+            bool hovered = PickerMode && cap.Def.Id == _hoverId;
 
             // 选择面板里不显示热力，只用来挑键：朴素底 + 键名，选中的整块刷主题色
             if (SimpleMode)
             {
                 var accent = ThemeService.Accent;
-                cap.Border.Background = new SolidColorBrush(picked ? accent : bg);
-                cap.Border.BorderBrush = new SolidColorBrush(picked ? accent : BorderIdle);
-                cap.Border.BorderThickness = new Thickness(picked ? 2 : 1);
+                var idle = ThemeService.HeatIdle;
+                cap.Border.Background = new SolidColorBrush(picked ? accent : idle);
+                cap.Border.BorderBrush = hovered
+                    ? new SolidColorBrush(accent) { Opacity = 0.75 }
+                    : new SolidColorBrush(picked ? accent : BorderIdle);
+                cap.Border.BorderThickness = hovered
+                    ? new Thickness(2.4)
+                    : new Thickness(picked ? 2 : 1);
                 cap.NameText.Foreground = new SolidColorBrush(
-                    picked ? ThemeService.HeatText(accent) : ThemeService.HeatText(bg)
+                    picked ? ThemeService.HeatText(accent) : ThemeService.HeatText(idle)
                 );
                 cap.SubText.Visibility = Visibility.Collapsed;
                 cap.CountText.Visibility = Visibility.Collapsed;
@@ -269,16 +278,20 @@ public partial class KeyboardHeatmapView : UserControl
 
             cap.SubText.Visibility = Visibility.Visible;
             cap.Border.Background = new SolidColorBrush(bg);
-            cap.Border.BorderBrush = new SolidColorBrush(
-                picked
-                    ? ThemeService.Accent
-                    : count > 0
-                        ? ThemeService.Blend(BorderIdle, bg, 0.55)
-                        : BorderIdle
-            );
-            cap.Border.BorderThickness = picked
-                ? new Thickness(2)
-                : new Thickness(1, 1, 1, 2);
+            cap.Border.BorderBrush = hovered
+                ? new SolidColorBrush(ThemeService.Accent) { Opacity = 0.75 }
+                : new SolidColorBrush(
+                    picked
+                        ? ThemeService.Accent
+                        : count > 0
+                            ? ThemeService.Blend(BorderIdle, bg, 0.55)
+                            : BorderIdle
+                );
+            cap.Border.BorderThickness = hovered
+                ? new Thickness(2.4)
+                : picked
+                    ? new Thickness(2)
+                    : new Thickness(1, 1, 1, 2);
             cap.NameText.Foreground = new SolidColorBrush(fg);
             cap.SubText.Foreground = new SolidColorBrush(fg) { Opacity = 0.6 };
             cap.CountText.Foreground = new SolidColorBrush(fg) { Opacity = count > 0 ? 1 : 0.35 };
@@ -385,20 +398,17 @@ public partial class KeyboardHeatmapView : UserControl
             };
             border.MouseEnter += (_, _) =>
             {
-                if (!PickerMode)
+                if (!PickerMode || _hoverId == keyId)
                     return;
-                border.BorderBrush = new SolidColorBrush(ThemeService.Accent) { Opacity = 0.75 };
-                border.BorderThickness = new Thickness(2);
-                if (border.RenderTransform is System.Windows.Media.ScaleTransform scale)
-                    (scale.ScaleX, scale.ScaleY) = (1.04, 1.04);
+                _hoverId = keyId;
+                Refresh();
             };
             border.MouseLeave += (_, _) =>
             {
-                if (!PickerMode)
+                if (!PickerMode || _hoverId is null)
                     return;
-                if (border.RenderTransform is System.Windows.Media.ScaleTransform scale)
-                    (scale.ScaleX, scale.ScaleY) = (1, 1);
-                Refresh(); // 键帽是复用的，直接重刷一次就能恢复到该有的样子
+                _hoverId = null;
+                Refresh();
             };
 
             _caps.Add(new Cap(def, border, name, sub, countText));

@@ -117,38 +117,27 @@ public partial class MouseShapeView : UserControl
         element.Tag = id;
         element.Cursor = System.Windows.Input.Cursors.Hand;
 
-        // 悬停：只改这一块的描边，不整体重绘，免得被定时器清掉
-        element.RenderTransformOrigin = new System.Windows.Point(0.5, 0.5);
-        element.RenderTransform = new System.Windows.Media.ScaleTransform(1, 1);
+        // 悬停：只记录状态并改描边，不重建画布，否则元素被换掉会立刻触发 MouseLeave
         element.MouseEnter += (_, _) =>
         {
-            if (!PickerMode)
+            if (!PickerMode || _hoverId == id)
                 return;
-            var accent = new SolidColorBrush(ThemeService.Accent) { Opacity = 0.75 };
-            if (element is Border b)
-            {
-                b.BorderBrush = accent;
-                b.BorderThickness = new Thickness(2.4);
-            }
-            else if (element is System.Windows.Shapes.Path p)
-            {
-                p.Stroke = accent;
-                p.StrokeThickness = 2.4;
-            }
-            element.Opacity = 0.95;
-            if (element.RenderTransform is System.Windows.Media.ScaleTransform scale)
-                (scale.ScaleX, scale.ScaleY) = (1.04, 1.04);
+            _hoverId = id;
+            ApplyHover(id);
         };
         element.MouseLeave += (_, _) =>
         {
-            element.Opacity = 1;
-            if (element.RenderTransform is System.Windows.Media.ScaleTransform scale)
-                (scale.ScaleX, scale.ScaleY) = (1, 1);
+            if (!PickerMode || _hoverId != id)
+                return;
+            _hoverId = null;
             Redraw(force: true);
         };
     }
 
     private string _signature = string.Empty;
+
+    /// <summary>当前鼠标悬停的按键 id。存在字段里，重绘时再画，就能一直保持高亮。</summary>
+    private string? _hoverId;
 
     /// <summary>悬停提示会临时改描边，用 force 跳过「内容没变就不重绘」的判定。</summary>
 
@@ -302,6 +291,8 @@ public partial class MouseShapeView : UserControl
                 wheelPlate.BorderBrush = accentBrush;
                 wheelPlate.BorderThickness = new Thickness(2.8);
             }
+            if (_hoverId is "Left" or "Right" or "Middle")
+                ApplyHover(_hoverId!);
         }
 
         if (SimpleMode)
@@ -315,6 +306,28 @@ public partial class MouseShapeView : UserControl
         // 左右键数字：贴着外侧居中，纵向略偏下，避开中间的滚轮
         AddNumber(NumberFormatService.Format(left), 112, 178, leftFg, leftBg, 84, 30);
         AddNumber(NumberFormatService.Format(right), 248, 178, rightFg, rightBg, 84, 30);
+    }
+
+    /// <summary>把悬停中的那块按键描边换成主题色（重绘后由 Redraw 调用，所以能一直亮着）。</summary>
+    private void ApplyHover(string id)
+    {
+        var brush = new SolidColorBrush(ThemeService.Accent) { Opacity = 0.75 };
+        foreach (var child in _root.Children)
+        {
+            if (child is not FrameworkElement fe || fe.Tag as string != id)
+                continue;
+            switch (fe)
+            {
+                case System.Windows.Shapes.Path path:
+                    path.Stroke = brush;
+                    path.StrokeThickness = 3.2;
+                    break;
+                case Border border:
+                    border.BorderBrush = brush;
+                    border.BorderThickness = new Thickness(3.2);
+                    break;
+            }
+        }
     }
 
     /// <summary>朴素模式下的按键名，居中放在指定位置。</summary>
@@ -344,8 +357,9 @@ public partial class MouseShapeView : UserControl
         plate = PathOf(data, Grad3(bg, dark), outline, 1.4);
         _root.Children.Add(plate);
 
-        // 键面高光：左上到右下的柔光块
+        // 键面高光：左上到右下的柔光块（不参与命中测试，否则会挡住键面的点击）
         var gloss = PathOf(data, Grad3Gloss(dark), null, 0);
+        gloss.IsHitTestVisible = false;
         _root.Children.Add(gloss);
     }
 
