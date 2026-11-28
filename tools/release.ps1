@@ -98,9 +98,20 @@ if ([string]::IsNullOrWhiteSpace($Notes)) {
     $Notes = "PressViewer $version。更新内容见仓库的 CHANGELOG。"
 }
 
+# 先把本地提交推上去：Release 的 tag 指向 target_commitish，
+# 用本地 HEAD 的完整 SHA 才不会再指到远程那个旧提交上
+$headSha = (& git -C $repoRoot rev-parse HEAD).Trim()
+if (-not $headSha) { throw '拿不到当前提交的 SHA。' }
+$branchStatus = & git -C $repoRoot status --short --branch | Select-Object -First 1
+if ($branchStatus -match '\[ahead \d+\]') {
+    Write-Host '本地有未推送的提交，先推送…'
+    & git -C $repoRoot push origin HEAD | Out-Null
+}
+Write-Host "目标提交：$headSha"
+
 $body = @{
     tag_name         = $tag
-    target_commitish = 'master'
+    target_commitish = $headSha
     name             = "PressViewer $version"
     body             = $Notes
     draft            = $false
