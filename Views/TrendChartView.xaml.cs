@@ -1,0 +1,510 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.Specialized;
+using System.Globalization;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Shapes;
+using PressViewer.Services;
+using PressViewer.ViewModels;
+using Point = System.Windows.Point;
+using Brush = System.Windows.Media.Brush;
+using Color = System.Windows.Media.Color;
+using FontFamily = System.Windows.Media.FontFamily;
+using UserControl = System.Windows.Controls.UserControl;
+using MouseEventArgs = System.Windows.Input.MouseEventArgs;
+using Orientation = System.Windows.Controls.Orientation;
+
+namespace PressViewer.Views;
+
+/// <summary>
+/// 按键趋势折线图：网格 + 多色折线 + 鼠标悬浮竖线与数值浮窗。
+/// 完全自绘，跟随主题色，不依赖任何图表库。
+/// </summary>
+public partial class TrendChartView : UserControl
+{
+    private const double PadLeft = 54;
+    private const double PadRight = 18;
+    private const double PadTop = 12;
+    private const double PadBottom = 28;
+
+    private readonly Dictionary<TrendSeries, List<Point>> _points = new();
+
+    public static readonly DependencyProperty SeriesProperty = DependencyProperty.Register(
+        nameof(Series),
+        typeof(IEnumerable<TrendSeries>),
+        typeof(TrendChartView),
+        new PropertyMetadata(null, OnSeriesChanged)
+    );
+
+    public IEnumerable<TrendSeries>? Series
+    {
+        get => (IEnumerable<TrendSeries>?)GetValue(SeriesProperty);
+        set => SetValue(SeriesProperty, value);
+    }
+
+    public static readonly DependencyProperty LabelsProperty = DependencyProperty.Register(
+        nameof(Labels),
+        typeof(IEnumerable<string>),
+        typeof(TrendChartView),
+        new PropertyMetadata(null, OnLabelsChanged)
+    );
+
+    public IEnumerable<string>? Labels
+    {
+        get => (IEnumerable<string>?)GetValue(LabelsProperty);
+        set => SetValue(LabelsProperty, value);
+    }
+
+    public static readonly DependencyProperty IsHourlyProperty = DependencyProperty.Register(
+        nameof(IsHourly),
+        typeof(bool),
+        typeof(TrendChartView),
+        new PropertyMetadata(true, OnVisualChanged)
+    );
+
+    public bool IsHourly
+    {
+        get => (bool)GetValue(IsHourlyProperty);
+        set => SetValue(IsHourlyProperty, value);
+    }
+
+    /// <summary>空数据时的提示语。</summary>
+    public static readonly DependencyProperty EmptyTextProperty = DependencyProperty.Register(
+        nameof(EmptyText),
+        typeof(string),
+        typeof(TrendChartView),
+        new PropertyMetadata("这段时间还没有记录", OnVisualChanged)
+    );
+
+    public string EmptyText
+    {
+        get => (string)GetValue(EmptyTextProperty);
+        set => SetValue(EmptyTextProperty, value);
+    }
+
+    private readonly List<string> _labels = new();
+    private readonly List<TrendSeries> _series = new();
+    private int _hoverIndex = -1;
+    private Canvas? _overlay;
+    private Line? _hoverLine;
+
+    public TrendChartView()
+    {
+        InitializeComponent();
+        Loaded += (_, _) => Redraw();
+        SizeChanged += (_, _) => Redraw();
+        ThemeService.Changed += Redraw;
+
+        MouseMove += OnMouseMove;
+        MouseLeave += (_, _) =>
+        {
+            _hoverIndex = -1;
+            Redraw();
+        };
+    }
+
+    private static void OnSeriesChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        var view = (TrendChartView)d;
+        view.Detach(e.OldValue as INotifyCollectionChanged);
+        view.Attach(e.NewValue as INotifyCollectionChanged);
+        view.Redraw();
+    }
+
+    private static void OnLabelsChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        var view = (TrendChartView)d;
+        view.DetachLabels(e.OldValue as INotifyCollectionChanged);
+        view.AttachLabels(e.NewValue as INotifyCollectionChanged);
+        view.Redraw();
+    }
+
+    private static void OnVisualChanged(DependencyObject d, DependencyPropertyChangedEventArgs e) =>
+        ((TrendChartView)d).Redraw();
+
+    private void Attach(INotifyCollectionChanged? source)
+    {
+        if (source is not null)
+            source.CollectionChanged += OnSeriesCollectionChanged;
+    }
+
+    private void Detach(INotifyCollectionChanged? source)
+    {
+        if (source is not null)
+            source.CollectionChanged -= OnSeriesCollectionChanged;
+    }
+
+    private void OnSeriesCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e) =>
+        Redraw();
+
+    private void AttachLabels(INotifyCollectionChanged? source)
+    {
+        if (source is not null)
+            source.CollectionChanged += OnSeriesCollectionChanged;
+    }
+
+    private void DetachLabels(INotifyCollectionChanged? source)
+    {
+        if (source is not null)
+            source.CollectionChanged -= OnSeriesCollectionChanged;
+    }
+
+    private void OnMouseMove(object sender, MouseEventArgs e)
+    {
+        if (_series.Count == 0 || _labels.Count == 0)
+            return;
+
+        double width = ActualWidth - PadLeft - PadRight;
+        if (width <= 0)
+            return;
+
+        var pos = e.GetPosition(Root);
+        if (pos.X < PadLeft - 6 || pos.X > PadLeft + width + 6)
+        {
+            if (_hoverIndex >= 0)
+            {
+                _hoverIndex = -1;
+                Redraw();
+            }
+            return;
+        }
+
+        int count = _labels.Count;
+        double step = count > 1 ? width / (count - 1) : width;
+        int index =
+            count > 1 ? (int)Math.Round((pos.X - PadLeft) / step) : 0;
+        index = Math.Clamp(index, 0, count - 1);
+
+        if (index != _hoverIndex)
+        {
+            _hoverIndex = index;
+            Redraw();
+        }
+    }
+
+    private void Redraw()
+    {
+        if (Root is null || ActualWidth <= 0 || ActualHeight <= 0)
+            return;
+
+        Root.Children.Clear();
+        _points.Clear();
+        _overlay = null;
+        _hoverLine = null;
+
+        _labels.Clear();
+        if (Labels is not null)
+            _labels.AddRange(Labels);
+
+        _series.Clear();
+        if (Series is not null)
+            _series.AddRange(Series);
+
+        double plotW = Math.Max(1, ActualWidth - PadLeft - PadRight);
+        double plotH = Math.Max(1, ActualHeight - PadTop - PadBottom);
+        var muted = ThemeService.MutedInk;
+        var hair = ThemeService.Blend(ThemeService.MutedInk, ThemeService.Surface, 0.72);
+
+        int count = _labels.Count;
+        double step = count > 1 ? plotW / (count - 1) : plotW;
+
+        int maxValue = 1;
+        foreach (var s in _series)
+        {
+            foreach (var v in s.Values)
+            {
+                if (v.HasValue && v.Value > maxValue)
+                    maxValue = v.Value;
+            }
+        }
+
+        // Y 轴：4 条水平网格线 + 刻度
+        int ticks = 4;
+        for (int i = 0; i <= ticks; i++)
+        {
+            double ratio = i / (double)ticks;
+            double y = PadTop + plotH - plotH * ratio;
+            AddLine(PadLeft, y, PadLeft + plotW, y, hair, 1, null);
+
+            var label = new TextBlock
+            {
+                Text = NumberFormatService.Format((int)Math.Round(maxValue * ratio)),
+                FontSize = 10,
+                Foreground = new SolidColorBrush(muted),
+                TextAlignment = TextAlignment.Right,
+                Width = PadLeft - 10,
+            };
+            Canvas.SetLeft(label, 0);
+            Canvas.SetTop(label, y - 8);
+            Root.Children.Add(label);
+        }
+
+        // X 轴刻度
+        if (count > 0)
+        {
+            int stride = IsHourly ? 3 : Math.Max(1, (int)Math.Ceiling(count / 8.0));
+            for (int i = 0; i < count; i += stride)
+            {
+                var tb = new TextBlock
+                {
+                    Text = _labels[i],
+                    FontSize = 10,
+                    Foreground = new SolidColorBrush(muted),
+                };
+                tb.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
+                double x = count > 1 ? PadLeft + step * i : PadLeft + plotW / 2;
+                Canvas.SetLeft(tb, x - tb.DesiredSize.Width / 2);
+                Canvas.SetTop(tb, PadTop + plotH + 7);
+                Root.Children.Add(tb);
+            }
+        }
+
+        if (_series.Count == 0 || count == 0)
+        {
+            var empty = new TextBlock
+            {
+                Text = EmptyText,
+                FontSize = 13,
+                Foreground = new SolidColorBrush(muted),
+            };
+            empty.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
+            Canvas.SetLeft(empty, (ActualWidth - empty.DesiredSize.Width) / 2);
+            Canvas.SetTop(empty, PadTop + plotH / 2 - empty.DesiredSize.Height / 2);
+            Root.Children.Add(empty);
+            return;
+        }
+
+        // 折线（null 处断开）
+        for (int si = 0; si < _series.Count; si++)
+        {
+            var series = _series[si];
+            var brush = new SolidColorBrush(series.Color);
+            var points = new List<Point>(count);
+            for (int i = 0; i < count && i < series.Values.Length; i++)
+            {
+                var v = series.Values[i];
+                if (!v.HasValue)
+                {
+                    points.Add(new Point(double.NaN, double.NaN));
+                    continue;
+                }
+
+                double x = count > 1 ? PadLeft + step * i : PadLeft + plotW / 2;
+                double y = PadTop + plotH - plotH * (v.Value / (double)maxValue);
+                points.Add(new Point(x, y));
+            }
+
+            _points[series] = points;
+
+            var segment = new Polyline
+            {
+                Stroke = brush,
+                StrokeThickness = 2,
+                StrokeLineJoin = PenLineJoin.Round,
+                StrokeStartLineCap = PenLineCap.Round,
+                StrokeEndLineCap = PenLineCap.Round,
+                IsHitTestVisible = false,
+            };
+
+            foreach (var p in points)
+            {
+                if (double.IsNaN(p.X))
+                {
+                    if (segment.Points.Count > 0)
+                    {
+                        Root.Children.Add(segment);
+                        segment = new Polyline
+                        {
+                            Stroke = brush,
+                            StrokeThickness = 2,
+                            StrokeLineJoin = PenLineJoin.Round,
+                            StrokeStartLineCap = PenLineCap.Round,
+                            StrokeEndLineCap = PenLineCap.Round,
+                            IsHitTestVisible = false,
+                        };
+                    }
+                    continue;
+                }
+
+                segment.Points.Add(p);
+            }
+
+            if (segment.Points.Count > 0)
+                Root.Children.Add(segment);
+
+            // 数据点：桶不多时画出来，让单点也能看见
+            if (count <= 32)
+            {
+                foreach (var p in points)
+                {
+                    if (double.IsNaN(p.X))
+                        continue;
+                    var dot = new Ellipse
+                    {
+                        Width = 5,
+                        Height = 5,
+                        Fill = brush,
+                        IsHitTestVisible = false,
+                    };
+                    Canvas.SetLeft(dot, p.X - 2.5);
+                    Canvas.SetTop(dot, p.Y - 2.5);
+                    Root.Children.Add(dot);
+                }
+            }
+        }
+
+        // 悬浮：竖线 + 各线在该点的高亮 + 数值浮窗
+        if (_hoverIndex >= 0 && _hoverIndex < count)
+        {
+            double hx = count > 1 ? PadLeft + step * _hoverIndex : PadLeft + plotW / 2;
+            var line = new Line
+            {
+                X1 = hx,
+                Y1 = PadTop,
+                X2 = hx,
+                Y2 = PadTop + plotH,
+                Stroke = new SolidColorBrush(
+                    ThemeService.Blend(ThemeService.MutedInk, ThemeService.Surface, 0.45)
+                ),
+                StrokeThickness = 1,
+                StrokeDashArray = new DoubleCollection { 3, 3 },
+                IsHitTestVisible = false,
+            };
+            Root.Children.Add(line);
+            _hoverLine = line;
+
+            var rows = new StackPanel { Margin = new Thickness(10, 8, 10, 8) };
+            rows.Children.Add(
+                new TextBlock
+                {
+                    Text = IsHourly
+                        ? $"{_labels[_hoverIndex]}:00"
+                        : _labels[_hoverIndex],
+                    FontSize = 11,
+                    Foreground = new SolidColorBrush(ThemeService.MutedInk),
+                    Margin = new Thickness(0, 0, 0, 4),
+                }
+            );
+
+            foreach (var series in _series)
+            {
+                if (_hoverIndex >= series.Values.Length)
+                    continue;
+                var v = series.Values[_hoverIndex];
+                var row = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Margin = new Thickness(0, 1, 0, 1),
+                };
+                row.Children.Add(
+                    new Border
+                    {
+                        Width = 8,
+                        Height = 8,
+                        CornerRadius = new CornerRadius(4),
+                        Background = new SolidColorBrush(series.Color),
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Margin = new Thickness(0, 0, 6, 0),
+                    }
+                );
+                row.Children.Add(
+                    new TextBlock
+                    {
+                        Text = series.Label,
+                        FontSize = 11,
+                        Foreground = new SolidColorBrush(ThemeService.MutedInk),
+                        MaxWidth = 120,
+                        TextTrimming = TextTrimming.CharacterEllipsis,
+                    }
+                );
+                row.Children.Add(
+                    new TextBlock
+                    {
+                        Text = v.HasValue ? NumberFormatService.Format(v.Value) + " 次" : "—",
+                        FontSize = 11,
+                        FontWeight = FontWeights.SemiBold,
+                        Foreground = new SolidColorBrush(ThemeService.HeatText(ThemeService.Surface)),
+                        Margin = new Thickness(8, 0, 0, 0),
+                    }
+                );
+                rows.Children.Add(row);
+
+                if (v.HasValue)
+                {
+                    double y = PadTop + plotH - plotH * (v.Value / (double)maxValue);
+                    var ring = new Ellipse
+                    {
+                        Width = 9,
+                        Height = 9,
+                        Fill = new SolidColorBrush(series.Color),
+                        Stroke = new SolidColorBrush(ThemeService.Surface),
+                        StrokeThickness = 1.5,
+                        IsHitTestVisible = false,
+                    };
+                    Canvas.SetLeft(ring, hx - 4.5);
+                    Canvas.SetTop(ring, y - 4.5);
+                    Root.Children.Add(ring);
+                }
+            }
+
+            var tip = new Border
+            {
+                Background = new SolidColorBrush(ThemeService.Surface),
+                BorderBrush = new SolidColorBrush(
+                    ThemeService.Blend(ThemeService.MutedInk, ThemeService.Surface, 0.6)
+                ),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(8),
+                Child = rows,
+                IsHitTestVisible = false,
+                Effect = new System.Windows.Media.Effects.DropShadowEffect
+                {
+                    BlurRadius = 8,
+                    ShadowDepth = 2,
+                    Opacity = 0.18,
+                    Color = Colors.Black,
+                },
+            };
+            tip.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
+            double tipW = tip.DesiredSize.Width;
+            double tipH = tip.DesiredSize.Height;
+            double tx = hx + 14;
+            if (tx + tipW > ActualWidth - 4)
+                tx = hx - tipW - 14;
+            tx = Math.Max(4, tx);
+            double ty = PadTop + 6;
+            Canvas.SetLeft(tip, tx);
+            Canvas.SetTop(tip, ty);
+            Root.Children.Add(tip);
+        }
+    }
+
+    private void AddLine(
+        double x1,
+        double y1,
+        double x2,
+        double y2,
+        Color color,
+        double thickness,
+        DoubleCollection? dash
+    )
+    {
+        var line = new Line
+        {
+            X1 = x1,
+            Y1 = y1,
+            X2 = x2,
+            Y2 = y2,
+            Stroke = new SolidColorBrush(color),
+            StrokeThickness = thickness,
+            IsHitTestVisible = false,
+        };
+        if (dash is not null)
+            line.StrokeDashArray = dash;
+        Root.Children.Add(line);
+    }
+}

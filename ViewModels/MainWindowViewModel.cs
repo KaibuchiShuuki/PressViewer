@@ -85,6 +85,7 @@ public partial class MainWindowViewModel : ViewModelBase
         {
             "Home" => _homeViewModel,
             "Heatmap" => App.Services.GetRequiredService<HeatmapViewModel>(),
+            "KeyTrend" => App.Services.GetRequiredService<KeyTrendViewModel>(),
             "ClickCounter" => App.Services.GetRequiredService<ClickCounterViewModel>(),
             "KeyCounter" => App.Services.GetRequiredService<KeyCounterViewModel>(),
             "GamepadCounter" => App.Services.GetRequiredService<GamepadCounterViewModel>(),

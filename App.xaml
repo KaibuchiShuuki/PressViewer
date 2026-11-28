@@ -19,6 +19,9 @@
       <DataTemplate DataType="{x:Type vm:HeatmapViewModel}">
         <views:HeatmapView />
       </DataTemplate>
+      <DataTemplate DataType="{x:Type vm:KeyTrendViewModel}">
+        <views:KeyTrendView />
+      </DataTemplate>
       <DataTemplate DataType="{x:Type vm:ClickCounterViewModel}">
         <views:ClickCounterView />
       </DataTemplate>

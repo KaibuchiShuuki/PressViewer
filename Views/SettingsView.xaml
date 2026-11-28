@@ -179,7 +179,21 @@
 
           <TextBlock Style="{StaticResource SettingLabel}" Text="压缩历史数据" />
           <TextBlock
-            Margin="0,4,0,10"
+            Margin="0,4,0,4"
+            FontSize="12.5"
+            LineHeight="19"
+            Foreground="{DynamicResource SubInkBrush}"
+            Text="把今天之前的按键明细按小时合并成「每个键每小时几次」，统计次数不受影响。"
+            TextWrapping="Wrap" />
+          <TextBlock
+            Margin="0,0,0,8"
+            FontSize="12.5"
+            LineHeight="19"
+            Foreground="{DynamicResource InkBrush}"
+            Text="{Binding CompactionEstimateText}"
+            TextWrapping="Wrap" />
+          <TextBlock
+            Margin="0,0,0,10"
             FontSize="12.5"
             LineHeight="19"
             Foreground="{DynamicResource SubInkBrush}"

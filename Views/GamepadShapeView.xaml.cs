@@ -1,6 +1,7 @@
 using Size = System.Windows.Size;
 using System;
 using System.Collections.Generic;
+using System.Collections.Specialized;
 using System.Globalization;
 using System.Linq;
 using System.Windows;
@@ -48,8 +49,49 @@ public partial class GamepadShapeView : UserControl
         nameof(ItemsSource),
         typeof(IEnumerable<KeyCountItem>),
         typeof(GamepadShapeView),
-        new PropertyMetadata(null, (_, __) => { })
+        new PropertyMetadata(
+            null,
+            (d, e) =>
+            {
+                var view = (GamepadShapeView)d;
+                view.DetachCollection(e.OldValue as INotifyCollectionChanged);
+                view.AttachCollection(e.NewValue as INotifyCollectionChanged);
+                view._dirty = true;
+                view.Refresh();
+            }
+        )
     );
+
+    private INotifyCollectionChanged? _observed;
+
+    /// <summary>
+    /// 数据源常常是同一个 ObservableCollection（切范围时只换内容不换实例），
+    /// 所以要盯着集合本身的变更，否则换了日期图形还停在旧值上。
+    /// </summary>
+    private void AttachCollection(INotifyCollectionChanged? source)
+    {
+        if (ReferenceEquals(_observed, source))
+            return;
+        DetachCollection(_observed);
+        _observed = source;
+        if (_observed is not null)
+            _observed.CollectionChanged += OnSourceCollectionChanged;
+    }
+
+    private void DetachCollection(INotifyCollectionChanged? source)
+    {
+        if (source is null)
+            return;
+        source.CollectionChanged -= OnSourceCollectionChanged;
+        if (ReferenceEquals(_observed, source))
+            _observed = null;
+    }
+
+    private void OnSourceCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        // 只重算数字与配色，不重建布局：切范围时集合会被清空再填满，重建太浪费
+        Refresh();
+    }
 
     private readonly List<KeyVisual> _visuals = new();
     private readonly Canvas _root;
@@ -67,6 +109,35 @@ public partial class GamepadShapeView : UserControl
         get => (IEnumerable<KeyCountItem>?)GetValue(ItemsSourceProperty);
         set => SetValue(ItemsSourceProperty, value);
     }
+
+    /// <summary>选择模式：每个按键都可点，点一下抛出 KeyInvoked。</summary>
+    public static readonly DependencyProperty PickerModeProperty = DependencyProperty.Register(
+        nameof(PickerMode),
+        typeof(bool),
+        typeof(GamepadShapeView),
+        new PropertyMetadata(false, (d, _) => ((GamepadShapeView)d).Refresh(force: true))
+    );
+
+    public bool PickerMode
+    {
+        get => (bool)GetValue(PickerModeProperty);
+        set => SetValue(PickerModeProperty, value);
+    }
+
+    public static readonly DependencyProperty SelectedKeysProperty = DependencyProperty.Register(
+        nameof(SelectedKeys),
+        typeof(IEnumerable<string>),
+        typeof(GamepadShapeView),
+        new PropertyMetadata(null, (d, _) => ((GamepadShapeView)d).Refresh(force: true))
+    );
+
+    public IEnumerable<string>? SelectedKeys
+    {
+        get => (IEnumerable<string>?)GetValue(SelectedKeysProperty);
+        set => SetValue(SelectedKeysProperty, value);
+    }
+
+    public event EventHandler<string>? KeyInvoked;
 
     public GamepadShapeView()
     {
@@ -164,6 +235,26 @@ public partial class GamepadShapeView : UserControl
             v.Label.Foreground = new SolidColorBrush(
                 ThemeService.Blend(ThemeService.HeatText(bg), bg, 0.3)
             );
+
+            // 选择模式：已选的键描主题色边
+            bool picked =
+                PickerMode && SelectedKeys is not null && SelectedKeys.Contains(v.Key.Id);
+            var borderColor = new SolidColorBrush(
+                picked
+                    ? ThemeService.Accent
+                    : ThemeService.Blend(ThemeService.HeatIdle, ThemeService.MutedInk, dark ? 0.6 : 0.4)
+            );
+            if (v.Plate is Border border)
+            {
+                border.BorderBrush = borderColor;
+                border.BorderThickness = new Thickness(picked ? 2.6 : 1.5);
+            }
+            else if (v.Plate is System.Windows.Shapes.Path path)
+            {
+                path.Stroke = borderColor;
+                path.StrokeThickness = picked ? 2.6 : 1.5;
+            }
+
             LayoutNumber(v);
         }
     }
@@ -277,6 +368,16 @@ public partial class GamepadShapeView : UserControl
             _root.Children.Add(number);
 
             _visuals.Add(new KeyVisual(key, plate, number, label));
+
+            string keyId = key.Id;
+            plate.Cursor = System.Windows.Input.Cursors.Hand;
+            plate.MouseLeftButtonDown += (_, e) =>
+            {
+                if (!PickerMode)
+                    return;
+                KeyInvoked?.Invoke(this, keyId);
+                e.Handled = true;
+            };
         }
     }
 

@@ -40,6 +40,13 @@ public class ClickDatabaseService : IClickDatabaseService
                 Count INTEGER NOT NULL,
                 PRIMARY KEY (Button, Day)
             );
+            CREATE TABLE IF NOT EXISTS ClickHourly (
+                Button TEXT NOT NULL,
+                Day TEXT NOT NULL,
+                Hour INTEGER NOT NULL,
+                Count INTEGER NOT NULL,
+                PRIMARY KEY (Button, Day, Hour)
+            );
             CREATE TABLE IF NOT EXISTS CompactedDays (
                 Day TEXT PRIMARY KEY,
                 CompactedAt TEXT NOT NULL

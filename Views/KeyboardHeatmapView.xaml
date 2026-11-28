@@ -60,12 +60,6 @@
         FontSize="11"
         Foreground="{DynamicResource MutedBrush}"
         Text="多" />
-      <TextBlock
-        Margin="14,0,0,0"
-        VerticalAlignment="Center"
-        FontSize="11"
-        Foreground="{DynamicResource MutedBrush}"
-        Text="颜色按相对次数映射 · 键帽右下角为累计次数" />
     </StackPanel>
   </Grid>
 </UserControl>

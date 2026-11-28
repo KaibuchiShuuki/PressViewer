@@ -133,6 +133,7 @@ public partial class App : System.Windows.Application
         services.AddSingleton<KeyCounterViewModel>();
         services.AddSingleton<GamepadCounterViewModel>();
         services.AddSingleton<HeatmapViewModel>();
+        services.AddSingleton<KeyTrendViewModel>();
         services.AddSingleton<MainWindowViewModel>();
         services.AddSingleton<UsageViewModel>();
         services.AddSingleton<AppUsageViewModel>();

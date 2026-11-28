@@ -62,6 +62,50 @@ public partial class MouseShapeView : UserControl
         set => SetValue(ItemsSourceProperty, value);
     }
 
+    /// <summary>选择模式：左中右键可点，点一下抛出 KeyInvoked。</summary>
+    public static readonly DependencyProperty PickerModeProperty = DependencyProperty.Register(
+        nameof(PickerMode),
+        typeof(bool),
+        typeof(MouseShapeView),
+        new PropertyMetadata(false, (d, _) => ((MouseShapeView)d).Redraw())
+    );
+
+    public bool PickerMode
+    {
+        get => (bool)GetValue(PickerModeProperty);
+        set => SetValue(PickerModeProperty, value);
+    }
+
+    public static readonly DependencyProperty SelectedKeysProperty = DependencyProperty.Register(
+        nameof(SelectedKeys),
+        typeof(IEnumerable<string>),
+        typeof(MouseShapeView),
+        new PropertyMetadata(null, (d, _) => ((MouseShapeView)d).Redraw())
+    );
+
+    public IEnumerable<string>? SelectedKeys
+    {
+        get => (IEnumerable<string>?)GetValue(SelectedKeysProperty);
+        set => SetValue(SelectedKeysProperty, value);
+    }
+
+    public event EventHandler<string>? KeyInvoked;
+
+    private bool IsPicked(string id) =>
+        PickerMode && SelectedKeys is not null && SelectedKeys.Contains(id);
+
+    private void WirePick(System.Windows.FrameworkElement element, string id)
+    {
+        element.Cursor = System.Windows.Input.Cursors.Hand;
+        element.MouseLeftButtonDown += (_, e) =>
+        {
+            if (!PickerMode)
+                return;
+            KeyInvoked?.Invoke(this, id);
+            e.Handled = true;
+        };
+    }
+
     public MouseShapeView()
     {
         InitializeComponent();
@@ -137,7 +181,28 @@ public partial class MouseShapeView : UserControl
         AddKey(RightKeyData, rightBg, outline, dark, out var rightPlate);
 
         // 滚轮（中键）：加宽的口袋，数字可折行
-        DrawWheel(middle, max, min, dark, outline);
+        DrawWheel(middle, max, min, dark, outline, out var wheelPlate);
+
+        // 选择模式：三块按键都可点，已选的描主题色边
+        WirePick(leftPlate, "Left");
+        WirePick(rightPlate, "Right");
+        WirePick(wheelPlate, "Middle");
+        if (PickerMode)
+        {
+            var accent = new SolidColorBrush(ThemeService.Accent);
+            if (IsPicked("Left"))
+            {
+                leftPlate.Stroke = accent;
+                leftPlate.StrokeThickness = 2.8;
+            }
+            if (IsPicked("Right"))
+            {
+                rightPlate.Stroke = accent;
+                rightPlate.StrokeThickness = 2.8;
+            }
+            if (IsPicked("Middle"))
+                wheelPlate.BorderBrush = accent;
+        }
 
         // 左右键数字：贴着外侧居中，纵向略偏下，避开中间的滚轮
         AddNumber(NumberFormatService.Format(left), 112, 178, leftFg, leftBg, 84, 30);
@@ -160,7 +225,7 @@ public partial class MouseShapeView : UserControl
     }
 
     /// <summary>滚轮：竖长的胶囊，中键次数写在里面，超过 4 个字符就折行。</summary>
-    private void DrawWheel(int count, int max, int min, bool dark, Color outline)
+    private void DrawWheel(int count, int max, int min, bool dark, Color outline, out Border wheel)
     {
         const double w = 58;
         const double h = 104;
@@ -195,6 +260,7 @@ public partial class MouseShapeView : UserControl
         Canvas.SetLeft(plate, x);
         Canvas.SetTop(plate, y);
         _root.Children.Add(plate);
+        wheel = plate;
 
         // 轮面靠三段渐变本身出体积，不再叠竖向高光条（那条细线看着像多余的缝）
 

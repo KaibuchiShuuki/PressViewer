@@ -38,6 +38,13 @@ public class KeyDatabaseService : IKeyDatabaseService
                 Count INTEGER NOT NULL,
                 PRIMARY KEY (Key, Day)
             );
+            CREATE TABLE IF NOT EXISTS KeyPressHourly (
+                Key TEXT NOT NULL,
+                Day TEXT NOT NULL,
+                Hour INTEGER NOT NULL,
+                Count INTEGER NOT NULL,
+                PRIMARY KEY (Key, Day, Hour)
+            );
             CREATE TABLE IF NOT EXISTS CompactedDays (
                 Day TEXT PRIMARY KEY,
                 CompactedAt TEXT NOT NULL

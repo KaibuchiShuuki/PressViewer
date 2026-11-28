@@ -66,8 +66,11 @@ public partial class SettingsViewModel : ViewModelBase
 
     /// <summary>压缩功能的说明 / 结果文案。</summary>
     [ObservableProperty]
-    private string _compactionStatus =
-        "把今天之前的按键明细合并成「每天每个键按了几次」，数据库会小很多，统计次数不受影响。";
+    private string _compactionStatus = "还没压缩过。";
+
+    /// <summary>当前占用与压缩后的预估体积。</summary>
+    [ObservableProperty]
+    private string _compactionEstimateText = "正在统计…";
 
     [ObservableProperty]
     private bool _isCompacting;
@@ -89,6 +92,29 @@ public partial class SettingsViewModel : ViewModelBase
             ? 1
             : 0;
         _isAutoStartMonitoring = config.GetAutoStartMonitoring();
+
+        // 体积统计要扫三个库，放后台，别卡住设置页出现
+        RefreshEstimateInBackground();
+    }
+
+    private void RefreshEstimateInBackground()
+    {
+        System.Threading.Tasks.Task.Run(() =>
+        {
+            try
+            {
+                var estimate = DataCompactionService.Estimate();
+                var app = System.Windows.Application.Current;
+                if (app is null)
+                    return;
+                app.Dispatcher.BeginInvoke(() => CompactionEstimateText = estimate.Text);
+            }
+            catch (Exception ex)
+            {
+                var app = System.Windows.Application.Current;
+                app?.Dispatcher.BeginInvoke(() => CompactionEstimateText = "统计失败：" + ex.Message);
+            }
+        });
     }
 
     [RelayCommand]
@@ -101,9 +127,9 @@ public partial class SettingsViewModel : ViewModelBase
             return;
 
         var answer = System.Windows.MessageBox.Show(
-            "将把今天之前的按键明细合并为按天汇总：\n\n"
-                + "• 只保留「某天某个键按了几次」，具体时间点不再保存\n"
-                + "• 各项统计与热力图的次数不受影响\n"
+            "将把今天之前的按键明细合并为按小时汇总：\n\n"
+                + "• 只保留「某天某个键在几点按了几次」，具体到秒的时间不再保存\n"
+                + "• 各项统计、热力图与趋势图的次数不受影响\n"
                 + "• 已经压缩过的日期不会重复处理\n\n"
                 + "是否继续？",
             "压缩历史数据",
@@ -132,6 +158,9 @@ public partial class SettingsViewModel : ViewModelBase
                     + $"数据文件 {FormatSize(result.BytesBefore)} → {FormatSize(result.BytesAfter)}"
                     + $"（省了 {FormatSize(result.BytesSaved)}）。"
                 : result.Message;
+
+            var estimate = DataCompactionService.Estimate();
+            CompactionEstimateText = estimate.Text;
         }
         catch (Exception ex)
         {

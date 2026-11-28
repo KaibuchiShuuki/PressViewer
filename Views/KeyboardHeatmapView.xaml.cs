@@ -48,6 +48,37 @@ public partial class KeyboardHeatmapView : UserControl
         set => SetValue(ItemsSourceProperty, value);
     }
 
+    /// <summary>选择模式下键帽可点，点一下抛出 KeyInvoked。</summary>
+    public static readonly DependencyProperty PickerModeProperty = DependencyProperty.Register(
+        nameof(PickerMode),
+        typeof(bool),
+        typeof(KeyboardHeatmapView),
+        new PropertyMetadata(false, (d, _) => ((KeyboardHeatmapView)d).Refresh())
+    );
+
+    public bool PickerMode
+    {
+        get => (bool)GetValue(PickerModeProperty);
+        set => SetValue(PickerModeProperty, value);
+    }
+
+    /// <summary>选择模式下的高亮键集合（键 id）。</summary>
+    public static readonly DependencyProperty SelectedKeysProperty = DependencyProperty.Register(
+        nameof(SelectedKeys),
+        typeof(IEnumerable<string>),
+        typeof(KeyboardHeatmapView),
+        new PropertyMetadata(null, (d, _) => ((KeyboardHeatmapView)d).Refresh())
+    );
+
+    public IEnumerable<string>? SelectedKeys
+    {
+        get => (IEnumerable<string>?)GetValue(SelectedKeysProperty);
+        set => SetValue(SelectedKeysProperty, value);
+    }
+
+    /// <summary>选择模式下点了某个键，参数是键 id。</summary>
+    public event EventHandler<string>? KeyInvoked;
+
     public KeyboardHeatmapView()
     {
         InitializeComponent();
@@ -191,23 +222,35 @@ public partial class KeyboardHeatmapView : UserControl
 
         foreach (var cap in _caps)
         {
-            // Fn 没有独立的扫描码，键盘钩子拿不到，固定 0 次并隐藏数字
-            bool isFn = string.Equals(cap.Def.Id, "Fn", StringComparison.Ordinal);
-            int count = isFn ? 0 : counts.GetValueOrDefault(cap.Def.Id, 0);
+            // Fn 不是真实按键（没有独立扫描码），只留一个文字占位，不画键帽
+            if (cap.Def.Plain)
+                continue;
+
+            int count = counts.GetValueOrDefault(cap.Def.Id, 0);
             double t = count <= 0 ? 0 : ThemeService.HeatT(count, min, max);
             var (bg, fg) = count <= 0
                 ? (ThemeService.HeatIdle, ThemeService.MutedInk)
                 : Heat(t);
 
             cap.Border.Background = new SolidColorBrush(bg);
+
+            bool picked =
+                PickerMode && SelectedKeys is not null && SelectedKeys.Contains(cap.Def.Id);
             cap.Border.BorderBrush = new SolidColorBrush(
-                count > 0 ? ThemeService.Blend(BorderIdle, bg, 0.55) : BorderIdle
+                picked
+                    ? ThemeService.Accent
+                    : count > 0
+                        ? ThemeService.Blend(BorderIdle, bg, 0.55)
+                        : BorderIdle
             );
+            cap.Border.BorderThickness = picked
+                ? new Thickness(2)
+                : new Thickness(1, 1, 1, 2);
             cap.NameText.Foreground = new SolidColorBrush(fg);
             cap.SubText.Foreground = new SolidColorBrush(fg) { Opacity = 0.6 };
             cap.CountText.Foreground = new SolidColorBrush(fg) { Opacity = count > 0 ? 1 : 0.35 };
             cap.CountText.Text = NumberFormatService.Format(count);
-            cap.CountText.Visibility = isFn ? Visibility.Collapsed : Visibility.Visible;
+            cap.CountText.Visibility = Visibility.Visible;
             FitCount(cap.CountText, cap.Border.Width - 9);
         }
 
@@ -222,6 +265,28 @@ public partial class KeyboardHeatmapView : UserControl
         {
             double width = (def.Wide - Pad * 2) * U;
             double height = (def.RowSpan == 2 ? 1.9 : 0.9) * U;
+
+            // Fn 不是真实按键：只占住原来的位置写两个字，不画键帽
+            if (def.Plain)
+            {
+                var holder = new Grid { Width = width, Height = height };
+                holder.Children.Add(
+                    new TextBlock
+                    {
+                        Text = def.Label,
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        VerticalAlignment = VerticalAlignment.Center,
+                        FontFamily = new FontFamily("Segoe UI, Microsoft YaHei UI"),
+                        FontSize = U * 0.24,
+                        Foreground = new SolidColorBrush(ThemeService.MutedInk),
+                        Opacity = 0.75,
+                    }
+                );
+                Canvas.SetLeft(holder, (def.Col + Pad) * U);
+                Canvas.SetTop(holder, def.Row * U);
+                BoardCanvas.Children.Add(holder);
+                continue;
+            }
 
             var name = new TextBlock
             {
@@ -273,6 +338,16 @@ public partial class KeyboardHeatmapView : UserControl
             Canvas.SetTop(border, def.Row * U);
             BoardCanvas.Children.Add(border);
 
+            string keyId = def.Id;
+            border.Cursor = System.Windows.Input.Cursors.Hand;
+            border.MouseLeftButtonDown += (_, e) =>
+            {
+                if (!PickerMode)
+                    return;
+                KeyInvoked?.Invoke(this, keyId);
+                e.Handled = true;
+            };
+
             _caps.Add(new Cap(def, border, name, sub, countText));
         }
     }
@@ -314,7 +389,8 @@ public partial class KeyboardHeatmapView : UserControl
         double Row,
         double Col,
         double Wide,
-        int RowSpan = 1
+        int RowSpan = 1,
+        bool Plain = false
     );
 
     /// <summary>104 键美式布局，列位取自 designs/keyboard 的实测数据；1u = 48px。</summary>
@@ -423,7 +499,7 @@ public partial class KeyboardHeatmapView : UserControl
         new("Space", "Space", null, 5, 3.75, 6.25),
         new("RAlt", "Alt", null, 5, 10, 1.25),
         new("RWin", "Win", null, 5, 11.25, 1.25),
-        new("Fn", "Fn", null, 5, 12.5, 1.25),
+        new("Fn", "Fn", null, 5, 12.5, 1.25, 1, true),
         new("RCtrl", "Ctrl", null, 5, 13.75, 1.25),
         new("←", "←", null, 5, 15.2, 1),
         new("↓", "↓", null, 5, 16.2, 1),

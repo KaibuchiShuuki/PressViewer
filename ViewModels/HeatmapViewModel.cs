@@ -33,6 +33,9 @@ public partial class HeatmapViewModel : ViewModelBase
     private readonly ClickCounterViewModel _clickVm;
     private readonly IKeyDatabaseService _keyDb;
     private readonly IClickDatabaseService _clickDb;
+    private readonly IGamepadDatabaseService _gamepadDb;
+
+    private static DateTime Today => DateTime.Today;
 
     private readonly ObservableCollection<KeyCountItem> _rangeKeys = new();
     private (DateTime from, DateTime to) _loadedRange;
@@ -64,6 +67,11 @@ public partial class HeatmapViewModel : ViewModelBase
     public ObservableCollection<KeyCountItem> MouseShapeItems { get; } = new();
 
     public GamepadCounterViewModel Gamepad { get; }
+
+    /// <summary>手柄图形的数据源：跟随当前范围，与键盘、鼠标保持一致。</summary>
+    public ObservableCollection<KeyCountItem> GamepadShapeItems { get; } = new();
+
+    private readonly ObservableCollection<KeyCountItem> _rangeGamepad = new();
 
     /// <summary>鼠标图形下方的计数图例（只列非零项）。</summary>
     public string MouseLegendText
@@ -117,6 +125,7 @@ public partial class HeatmapViewModel : ViewModelBase
         ClickCounterViewModel clickVm,
         IKeyDatabaseService keyDb,
         IClickDatabaseService clickDb,
+        IGamepadDatabaseService gamepadDb,
         GamepadCounterViewModel gamepad
     )
     {
@@ -124,6 +133,7 @@ public partial class HeatmapViewModel : ViewModelBase
         _clickVm = clickVm;
         _keyDb = keyDb;
         _clickDb = clickDb;
+        _gamepadDb = gamepadDb;
         Gamepad = gamepad;
 
         MouseCards.Add(new MouseCard("左键"));
@@ -131,8 +141,24 @@ public partial class HeatmapViewModel : ViewModelBase
         MouseCards.Add(new MouseCard("右键"));
 
         _clickVm.PropertyChanged += OnClickVmPropertyChanged;
+        Gamepad.PropertyChanged += OnGamepadPropertyChanged;
         ThemeService.Changed += Refresh;
         Refresh();
+    }
+
+    private void OnGamepadPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (
+            ModeIndex is ModeAll or ModeToday
+            && e.PropertyName
+                is nameof(GamepadCounterViewModel.GamepadCounts)
+                    or nameof(GamepadCounterViewModel.TodayGamepadCounts)
+                    or nameof(GamepadCounterViewModel.GamepadTotalPresses)
+                    or nameof(GamepadCounterViewModel.GamepadTodayPresses)
+        )
+        {
+            UpdateGamepad();
+        }
     }
 
     private void OnClickVmPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -195,7 +221,55 @@ public partial class HeatmapViewModel : ViewModelBase
         };
 
         UpdateMouse();
+        UpdateGamepad();
+        OnPropertyChanged(nameof(GamepadTotalText));
     }
+
+    private void UpdateGamepad()
+    {
+        switch (ModeIndex)
+        {
+            case ModeAll:
+                FillGamepad(Gamepad.GamepadCounts);
+                return;
+            case ModeToday:
+                FillGamepad(Gamepad.TodayGamepadCounts);
+                return;
+            case ModeYesterday:
+                FillGamepad(_gamepadDb.GetPressCounts(Today.AddDays(-1), Today));
+                return;
+            case ModeDayBeforeYesterday:
+                FillGamepad(_gamepadDb.GetPressCounts(Today.AddDays(-2), Today.AddDays(-1)));
+                return;
+        }
+
+        var range = CurrentRange();
+        if (range is not (DateTime from, DateTime to))
+        {
+            GamepadShapeItems.Clear();
+            return;
+        }
+
+        FillGamepad(_gamepadDb.GetPressCounts(from, to));
+    }
+
+    private void FillGamepad(IEnumerable<KeyCountItem> source)
+    {
+        GamepadShapeItems.Clear();
+        foreach (var item in source)
+            GamepadShapeItems.Add(new KeyCountItem { Key = item.Key, Count = item.Count });
+    }
+
+    private void FillGamepad(Dictionary<string, int> counts)
+    {
+        GamepadShapeItems.Clear();
+        foreach (var kv in counts)
+            GamepadShapeItems.Add(new KeyCountItem { Key = kv.Key, Count = kv.Value });
+    }
+
+    /// <summary>手柄图形卡片右上角的总计文字，跟随当前范围。</summary>
+    public string GamepadTotalText =>
+        $"总计 {NumberFormatService.Format(GamepadShapeItems.Sum(x => x.Count))} 次";
 
     private (DateTime from, DateTime to)? CurrentRange()
     {
@@ -246,6 +320,12 @@ public partial class HeatmapViewModel : ViewModelBase
                     _clickVm.RightClickToday
                 );
                 return;
+            case ModeYesterday:
+                SetMouseCards(_clickDb.GetClickCountsByDate(Today.AddDays(-1)));
+                return;
+            case ModeDayBeforeYesterday:
+                SetMouseCards(_clickDb.GetClickCountsByDate(Today.AddDays(-2)));
+                return;
         }
 
         var range = CurrentRange();
@@ -255,9 +335,15 @@ public partial class HeatmapViewModel : ViewModelBase
             return;
         }
 
-        var counts = _clickDb.GetClickCounts(from, to);
-        SetMouseCards(counts["Left"], counts["Middle"], counts["Right"]);
+        SetMouseCards(_clickDb.GetClickCounts(from, to));
     }
+
+    private void SetMouseCards(Dictionary<string, int> counts) =>
+        SetMouseCards(
+            counts.GetValueOrDefault("Left"),
+            counts.GetValueOrDefault("Middle"),
+            counts.GetValueOrDefault("Right")
+        );
 
     private void SetMouseCards(int left, int middle, int right)
     {
