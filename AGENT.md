@@ -10,15 +10,16 @@
 
 ### 三个按键库的表结构
 
-每个库都有「明细 + 按天汇总 + 压缩标记」三张表：
+每个库都有「明细 + 按小时汇总 + 按天汇总 + 压缩标记」四张表：
 
 - `KeyPressRecords(Key, PressTime)` / `ClickRecords(Button, ClickTime)` / `GamepadPressRecords(Button, PressTime)`：每条按键一行，时间用 `DateTime.ToString("o")`。
-- `KeyPressDaily` / `ClickDaily` / `GamepadPressDaily`：`(键, Day, Count)`，`Day` 是 `yyyy-MM-dd`，主键 `(键, Day)`。
+- `KeyPressHourly` / `ClickHourly` / `GamepadPressHourly`：`(键, Day, Hour, Count)`，`Day` 是 `yyyy-MM-dd`、`Hour` 是 0–23，主键 `(键, Day, Hour)`。**这是 1.1.3 起的压缩目标表。**
+- `KeyPressDaily` / `ClickDaily` / `GamepadPressDaily`：`(键, Day, Count)`，主键 `(键, Day)`。旧版按天压缩留下的表，`DataCompactionService.MigrateDailyToHourly` 会把它们摊平进小时表再删掉。
 - `CompactedDays(Day, CompactedAt)`：已压缩过的日期，用来跳过重复扫描。
 
-统计查询必须把两张表合起来算（明细 `COUNT(*)` + 汇总 `SUM(Count)`），`KeyDatabaseService.GetKeyCounts`、`ClickDatabaseService.GetClickCounts`、`GamepadDatabaseService.GetPressCounts` 都是这么写的。按天分组一律用 `substr(PressTime, 1, 10)`（字符串前缀就是本地日期），不要用 SQLite 的 `date()`——ISO 8601 带时区偏移时它按 UTC 折算，会和界面上的「今天」错开。
+统计查询必须把「明细 + 小时 + 天」三张表合起来算，`KeyDatabaseService.GetKeyCounts`、`ClickDatabaseService.GetClickCounts`、`GamepadDatabaseService.GetPressCounts` 都是这么写的。按天分组一律用 `substr(PressTime, 1, 10)`、按小时用 `substr(PressTime, 1, 13)`（字符串前缀就是本地日期/小时），不要用 SQLite 的 `date()`——ISO 8601 带时区偏移时它按 UTC 折算，会和界面上的「今天」错开。
 
-压缩入口是设置页「数据」卡的按钮，实现见 `Services/DataCompactionService.cs`：只处理今天之前的日期，压完 VACUUM 回收空间。
+压缩入口是设置页「数据」卡的按钮，实现见 `Services/DataCompactionService.cs`：只处理今天之前的日期，按 `(键, 天, 小时)` 汇总，压完 VACUUM 回收空间；`Estimate()` 给出「当前大小 → 压缩后预估」，供设置页显示。旧的天表迁移用的 `HourlyBucket.Spread` 会把一天的量摊到 08:00–23:59 这 16 个小时上，总量不变。
 
 ## 运行权限（1.1.2 起）
 
@@ -65,9 +66,19 @@ $env:DOTNET_ROOT='D:\soft\dotnet10'
 
 ## 图标与标志
 
-- `Assets/logo.png`：程序内标志与 README 头图，1254×1254。**保留原图的纯黑底**——抠成透明会让键盘缝、手柄轮廓这些深色细节一起消失，浅色模式下反而看不清；侧边栏用 `helpers:CornerClip.Radius` 给黑底压成圆角，避免方块边界太硬。
-- `Assets/app-icon.ico`：窗口 / 任务栏 / 托盘图标，由同一张 logo 生成 16、24、32、48、64、128、256 七个尺寸，每帧用 PNG 压缩，同样保留黑底。
-- 换图标时两个文件一起换，PNG 保持正方形，ICO 必须带 256 尺寸，否则大图标视图会糊。
+- `Assets/logo.png`：程序内标志与 README 头图，1254×1254。**保留原图的纯黑底**——抠成透明会让键盘缝、手柄轮廓这些深色细节一起消失，浅色模式下反而看不清；**四角是超椭圆圆角（拉梅曲线，n=5）**，由 `D:\DSH\temp\Squircle.cs` 这类脚本对原方形图做 alpha 遮罩生成（4×4 超采样抗锯齿），所以角上是真透明，不再需要 `CornerClip`。
+- `Assets/app-icon.ico`：窗口 / 任务栏 / 托盘图标，由同一张 logo 生成 16、24、32、48、64、128、256 七个尺寸，每帧用 PNG 压缩。
+- 换图标时两个文件一起换，PNG 保持正方形，ICO 必须带 256 尺寸，否则大图标视图会糊。「拉梅曲线」不是普通的圆角矩形：`|x/a|^n + |y/b|^n ≤ 1`，n 取 4–6 之间过渡最像成熟系统的图标（n=2 是正圆，n→∞ 是直角）。
+
+## 按键趋势（1.1.3）
+
+- 页面：`Views/KeyTrendView.xaml(.cs)`（左栏已选列表 + 右侧折线），折线是自绘的 `Views/TrendChartView.xaml.cs`（`Series` / `Labels` / `IsHourly` / `EmptyText` 四个依赖属性）。
+- 数据：`Services/InputHistoryService.cs` 把键盘 / 鼠标 / 手柄三个库统一成 `KeyRef(InputSource, Id, Label)`，`Query()` 合并明细、小时表、天表后返回「token → 桶起点 → 次数」。
+- **同名键隔离**：键盘和手柄都有 A / B，选中集合一律用 `KeyRef.Token`（`来源:键名`，如 `0:A` / `2:A`）。三个自绘控件都有 `SelectionPrefix` 依赖属性，比对时拼成 `<前缀>:<键 id>`；`KeyTrendViewModel.PickerSelectedIds` 必须给 `Token`，给裸 `Id` 会让面板里所有选中键都不亮。
+- 配色：`Views/TrendPalette.cs` 固定色相表（第一条永远是主题色），不要改成「主题色 + 固定偏移」，薄荷汽水下那样会得到两条几乎一样的青色。
+- 时间桶：今天 / 昨天按小时 24 档（未来的小时用 `null` 表示「还没到」，折线断开），近七天 / 近三十天按天；自定义范围单日按小时、跨天按天。
+- 纵轴：`TrendChartView.NiceAxis(peak)` 先留 5% 余量，再按 1 / 2 / 5 / 2.5 / 1.5 / 3 … 的「漂亮比例」挑步长，约束刻度落在 3–5 段；`mantissa × 10^exp` 落不到整数的比例（1.25、12.5）必须跳过。
+- 三张热力图控件（`PickerMode="True"` 时）加了点击与悬停：事件挂在画布上、靠 `Tag` 找键，点数字/描边也算命中；键面上那层「柔光」`Path` 必须 `IsHitTestVisible = false`，否则会挡住点击。
 
 ## 手柄热力图样式（备用方案记录）
 
@@ -79,7 +90,8 @@ $env:DOTNET_ROOT='D:\soft\dotnet10'
 
 ## 发布前自检
 
-- 首页、热力图、鼠标/键盘/手柄记录页、应用日志、设置、关于都能打开；
+- 首页、热力图、鼠标/键盘/手柄记录页、按键趋势、应用日志、设置、关于都能打开；
 - 深色模式下没有白底残留、文字可读；
 - 切换主题色后，键盘图例、首页胶囊、键帽颜色都跟着变；
-- 最大化窗口后键盘热图放大。
+- 最大化窗口后键盘热图放大；
+- 按键趋势页选两三个键，折线颜色互不相同，左侧列表的底色与描边跟着线色走。

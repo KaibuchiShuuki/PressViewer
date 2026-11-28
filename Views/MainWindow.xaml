@@ -31,11 +31,11 @@
           Grid.Row="0"
           Margin="24,26,24,18"
           Orientation="Horizontal">
+          <!--  标志本身已是超椭圆圆角（透明四角），这里不再二次裁剪  -->
           <Image
             Width="38"
             Height="38"
             Margin="-2,0,10,0"
-            helpers:CornerClip.Radius="10"
             RenderOptions.BitmapScalingMode="HighQuality"
             Source="/Assets/logo.png"
             SnapsToDevicePixels="True" />

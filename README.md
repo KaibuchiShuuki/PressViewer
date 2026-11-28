@@ -35,6 +35,7 @@
 - 深色 / 浅色模式，主题色与深浅色可以自由组合。
 - 所有计数显示为带千分位的完整数字，按键上的数字超出边框会自动缩小字号。
 - 独立的应用日志页、设置页。
+- 标志与窗口图标四角为连续圆角（超椭圆），深浅背景下都不露白边。
 
 ## 下载与运行
 
@@ -70,7 +71,7 @@ dotnet build PressViewer.csproj -c Release
 dotnet publish PressViewer.csproj -c Release -r win-x64 --self-contained true -o ..\app
 ```
 
-后台的「电脑使用统计」服务在 `XAssistant.Service/` 目录，安装方式见该目录下的脚本；主程序不依赖它也能运行，只是「电脑使用统计」页会没有数据。
+后台的「电脑使用统计」服务在 `XAssistant.Service/` 目录，需要注册为 Windows 服务（服务名 `XAssistant.UsageTracker`，登录身份 LocalSystem）才会采集；主程序不依赖它也能运行，只是「电脑使用统计」页会没有数据。
 
 ## 已知限制
 
