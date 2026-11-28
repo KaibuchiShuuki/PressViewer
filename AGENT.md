@@ -27,6 +27,7 @@
 - 因为主程序要管理员权限，登录计划任务必须用**最高权限**（`StartupService.RunLevelHighest = 1`）。若任务仍是普通权限，登录拉起时会被 UAC 拦住，表现为"开机后没有程序在跑"。`StartupService.EnsureHighestPrivilegeTask()` 会在启动时检查并原地升级旧任务。
 - 手动双击 exe 会弹一次 UAC，这是提权的固有代价；走计划任务自启不弹。
 - **桌面快捷方式不带 UAC 盾徽的办法**：`SettingsViewModel.CreateDesktopShortcut` 把快捷方式的目标写成 `powershell.exe`（`-WindowStyle Hidden`），参数是 `Start-Process -FilePath '<exe>' -Verb RunAs`，图标仍取 `exe,0`。Explorer 的盾徽是按"目标文件的 manifest"叠的，目标不是提权 exe 就不会画盾。**不要**图省事把 TargetPath 直接写成 PressViewer.exe，那样盾徽会回来。
+- **快捷方式图标会沿用缓存**：换过 `app-icon.ico` 之后，重新点按钮如果还显示旧图标，是 Explorer 缓存了 `.lnk` 的图标。代码里已经先删旧 `.lnk` 再建、保存后调 `SHChangeNotify(SHCNE_ASSOCCHANGED)`，新版本会自动刷新；手工排查时可以 `ie4uinit.exe -show` 清一遍图标缓存。
 - 排查"游戏里记录不到"时先看 exe 的清单：`[Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes($exe))` 里搜 `requestedExecutionLevel`。
 
 ## 上传 GitHub 前必须确认

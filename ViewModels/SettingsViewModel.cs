@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using PressViewer.Services;
@@ -225,6 +226,10 @@ public partial class SettingsViewModel : ViewModelBase
                 return;
             }
 
+            // 先删旧的：Explorer 会把 .lnk 的图标缓存下来，直接覆盖会继续显示上一次的图标
+            if (File.Exists(linkPath))
+                File.Delete(linkPath);
+
             string powershell = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.System),
                 @"WindowsPowerShell\v1.0\powershell.exe"
@@ -246,6 +251,9 @@ public partial class SettingsViewModel : ViewModelBase
             shortcut.WindowStyle = 1;
             shortcut.Save();
 
+            // 再通知外壳刷新关联图标，否则资源管理器还会沿用缓存里的旧图标
+            NotifyShellIconChanged();
+
             ShortcutStatus = File.Exists(linkPath)
                 ? "已在桌面创建快捷方式。"
                 : "创建失败，桌面上没有生成文件。";
@@ -260,6 +268,23 @@ public partial class SettingsViewModel : ViewModelBase
 
     [RelayCommand]
     private void OpenLogFolder() => OpenFolder(Path.Combine(DataFolder, "logs"));
+
+    /// <summary>让资源管理器重新读一遍快捷方式图标（否则显示的还是缓存里那张）。</summary>
+    private static void NotifyShellIconChanged()
+    {
+        try
+        {
+            // SHCNE_ASSOCCHANGED = 0x08000000，SHCNF_IDLIST = 0
+            SHChangeNotify(0x08000000, 0, IntPtr.Zero, IntPtr.Zero);
+        }
+        catch
+        {
+            // 刷新失败不影响快捷方式本身
+        }
+    }
+
+    [DllImport("shell32.dll")]
+    private static extern void SHChangeNotify(int eventId, uint flags, IntPtr item1, IntPtr item2);
 
     private static void OpenFolder(string path)
     {
