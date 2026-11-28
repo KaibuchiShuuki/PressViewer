@@ -39,6 +39,8 @@ public partial class KeyTrendView : UserControl
         if (Vm is null)
             return;
         SyncPickerSources();
+        // 打开时就把已选中的键刷出来，否则看不出哪些已经加进来了
+        SyncPickerSelection();
         Vm.IsPickerOpen = true;
     }
 
