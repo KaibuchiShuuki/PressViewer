@@ -34,11 +34,20 @@
                             FontSize="13"
                             Foreground="{DynamicResource MutedBrush}" />
                         <StackPanel>
-                            <TextBlock
-                                FontSize="12.5"
-                                FontWeight="SemiBold"
-                                Foreground="{DynamicResource InkBrush}"
-                                Text="{Binding Label}" />
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock
+                                    FontSize="12.5"
+                                    FontWeight="SemiBold"
+                                    Foreground="{DynamicResource InkBrush}"
+                                    Text="{Binding Label}" />
+                                <TextBlock
+                                    Margin="6,1,0,0"
+                                    VerticalAlignment="Center"
+                                    FontSize="10.5"
+                                    Foreground="{Binding Brush}"
+                                    Opacity="0.9"
+                                    Text="{Binding SourceLabel}" />
+                            </StackPanel>
                             <TextBlock
                                 Margin="0,2,0,0"
                                 FontSize="11"
@@ -62,10 +71,6 @@
         <DockPanel Grid.Row="0" Margin="24,18,24,0">
             <StackPanel VerticalAlignment="Center">
                 <TextBlock Style="{StaticResource PageTitle}" Text="按键趋势" />
-                <TextBlock
-                    Margin="0,4,0,0"
-                    Style="{StaticResource MutedText}"
-                    Text="看某个按键的次数随时间怎么分布" />
             </StackPanel>
 
             <StackPanel
@@ -187,7 +192,7 @@
                         Style="{StaticResource MutedText}"
                         Text="{Binding RangeLabel}" />
                     <views:TrendChartView
-                        EmptyText="先选几个按键，或者这段时间还没有记录"
+                        EmptyText="未选择按键"
                         IsHourly="{Binding IsHourly}"
                         Labels="{Binding BucketLabels}"
                         Series="{Binding Series}" />
@@ -221,7 +226,7 @@
                                 Margin="12,0,0,0"
                                 VerticalAlignment="Center"
                                 Style="{StaticResource MutedText}"
-                                Text="点一下加入，再点一下取消；最多 8 个一起比较" />
+                                Text="最多 8 个键一起比较" />
                         </StackPanel>
                         <Button
                             HorizontalAlignment="Right"
@@ -244,6 +249,7 @@
                                     x:Name="PickerKeyboard"
                                     KeyInvoked="OnKeyboardKeyInvoked"
                                     PickerMode="True"
+                                    SelectionPrefix="0"
                                     SimpleMode="True" />
                             </Border>
 
@@ -264,6 +270,7 @@
                                                 x:Name="PickerMouse"
                                                 KeyInvoked="OnMouseKeyInvoked"
                                                 PickerMode="True"
+                                                SelectionPrefix="1"
                                                 SimpleMode="True" />
                                         </Viewbox>
                                     </Border>
@@ -282,6 +289,7 @@
                                                 x:Name="PickerGamepad"
                                                 KeyInvoked="OnGamepadKeyInvoked"
                                                 PickerMode="True"
+                                                SelectionPrefix="2"
                                                 SimpleMode="True" />
                                         </Viewbox>
                                     </Border>

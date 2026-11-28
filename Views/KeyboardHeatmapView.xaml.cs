@@ -96,6 +96,29 @@ public partial class KeyboardHeatmapView : UserControl
         set => SetValue(SimpleModeProperty, value);
     }
 
+    /// <summary>
+    /// 选中集合的 key 前缀。键盘和手柄都有 A / B 这些同名键，
+    /// 用「来源:按键」拼出来的 token 比较，才不会串到一起。
+    /// </summary>
+    public static readonly DependencyProperty SelectionPrefixProperty = DependencyProperty.Register(
+        nameof(SelectionPrefix),
+        typeof(string),
+        typeof(KeyboardHeatmapView),
+        new PropertyMetadata(null, (d, _) => ((KeyboardHeatmapView)d).Refresh())
+    );
+
+    public string? SelectionPrefix
+    {
+        get => (string?)GetValue(SelectionPrefixProperty);
+        set => SetValue(SelectionPrefixProperty, value);
+    }
+
+    private bool IsSelected(string id) =>
+        SelectedKeys is not null
+        && SelectedKeys.Contains(
+            string.IsNullOrEmpty(SelectionPrefix) ? id : $"{SelectionPrefix}:{id}"
+        );
+
     /// <summary>选择模式下点了某个键，参数是键 id。</summary>
     public event EventHandler<string>? KeyInvoked;
 
@@ -252,8 +275,7 @@ public partial class KeyboardHeatmapView : UserControl
                 ? (ThemeService.HeatIdle, ThemeService.MutedInk)
                 : Heat(t);
 
-            bool picked =
-                PickerMode && SelectedKeys is not null && SelectedKeys.Contains(cap.Def.Id);
+            bool picked = PickerMode && IsSelected(cap.Def.Id);
             bool hovered = PickerMode && cap.Def.Id == _hoverId;
 
             // 选择面板里不显示热力，只用来挑键：朴素底 + 键名，选中的整块刷主题色
@@ -302,6 +324,7 @@ public partial class KeyboardHeatmapView : UserControl
 
         int total = counts.Values.Sum();
         SummaryText.Visibility = SimpleMode ? Visibility.Collapsed : Visibility.Visible;
+        LegendPanel.Visibility = SimpleMode ? Visibility.Collapsed : Visibility.Visible;
         SummaryText.Text =
             $"总计 {NumberFormatService.Format(total)} 次 · 已覆盖 {counts.Count(kv => kv.Value > 0)} 个键";
     }

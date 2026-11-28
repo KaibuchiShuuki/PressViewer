@@ -38,6 +38,15 @@ public sealed class TrendSeries
 
     public string Label => Key.Label;
 
+    /// <summary>来源标签：键盘 / 鼠标 / 手柄。重名按键靠它区分。</summary>
+    public string SourceLabel =>
+        Key.Source switch
+        {
+            InputSource.Mouse => "鼠标",
+            InputSource.Gamepad => "手柄",
+            _ => "键盘",
+        };
+
     public int Total => Values.Where(v => v.HasValue).Sum(v => v!.Value);
 
     public string TotalText => $"共 {NumberFormatService.Format(Total)} 次";

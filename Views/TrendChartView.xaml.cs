@@ -212,15 +212,18 @@ public partial class TrendChartView : UserControl
         int count = _labels.Count;
         double step = count > 1 ? plotW / (count - 1) : plotW;
 
-        int maxValue = 1;
+        int peak = 0;
         foreach (var s in _series)
         {
             foreach (var v in s.Values)
             {
-                if (v.HasValue && v.Value > maxValue)
-                    maxValue = v.Value;
+                if (v.HasValue && v.Value > peak)
+                    peak = v.Value;
             }
         }
+
+        // 纵轴上限留余量并取整，折线不会顶着天花板
+        int maxValue = NiceAxisMax(peak);
 
         // Y 轴：4 条水平网格线 + 刻度
         int ticks = 4;
@@ -381,9 +384,8 @@ public partial class TrendChartView : UserControl
             rows.Children.Add(
                 new TextBlock
                 {
-                    Text = IsHourly
-                        ? $"{_labels[_hoverIndex]}:00"
-                        : _labels[_hoverIndex],
+                    // 按小时的桶覆盖 [h:00, h+1:00)，直接写区间更好读
+                    Text = IsHourly ? HourRange(_labels[_hoverIndex]) : _labels[_hoverIndex],
                     FontSize = 11,
                     Foreground = new SolidColorBrush(ThemeService.MutedInk),
                     Margin = new Thickness(0, 0, 0, 4),
@@ -506,5 +508,31 @@ public partial class TrendChartView : UserControl
         if (dash is not null)
             line.StrokeDashArray = dash;
         Root.Children.Add(line);
+    }
+
+    /// <summary>把「13」变成「13:00-14:00」，浮窗里读起来更清楚。</summary>
+    private static string HourRange(string label)
+    {
+        if (!int.TryParse(label, out int hour) || hour < 0 || hour > 23)
+            return label;
+        return $"{hour:00}:00-{(hour + 1) % 24:00}:00";
+    }
+
+    /// <summary>纵轴上限：先留 8% 余量，再取到能被 4 整除的「整」数，刻度就不会是 241 这种。</summary>
+    private static int NiceAxisMax(int peak)
+    {
+        if (peak <= 0)
+            return 4;
+
+        double target = peak * 1.08 / 4.0;
+        double magnitude = Math.Pow(10, Math.Floor(Math.Log10(Math.Max(target, 1))));
+        double normalized = target / magnitude;
+        double stepUnit =
+            normalized <= 1 ? 1
+            : normalized <= 2 ? 2
+            : normalized <= 5 ? 5
+            : 10;
+        int step = (int)Math.Max(1, Math.Round(stepUnit * magnitude));
+        return step * 4;
     }
 }

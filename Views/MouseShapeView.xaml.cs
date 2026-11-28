@@ -109,7 +109,28 @@ public partial class MouseShapeView : UserControl
     }
 
     private bool IsPicked(string id) =>
-        PickerMode && SelectedKeys is not null && SelectedKeys.Contains(id);
+        PickerMode
+        && SelectedKeys is not null
+        && SelectedKeys.Contains(
+            string.IsNullOrEmpty(SelectionPrefix) ? id : $"{SelectionPrefix}:{id}"
+        );
+
+    /// <summary>
+    /// 选中集合的 key 前缀。键盘和手柄都有 A / B 这些同名键，
+    /// 用「来源:按键」拼出来的 token 比较，才不会串到一起。
+    /// </summary>
+    public static readonly DependencyProperty SelectionPrefixProperty = DependencyProperty.Register(
+        nameof(SelectionPrefix),
+        typeof(string),
+        typeof(MouseShapeView),
+        new PropertyMetadata(null, (d, _) => ((MouseShapeView)d).Redraw(force: true))
+    );
+
+    public string? SelectionPrefix
+    {
+        get => (string?)GetValue(SelectionPrefixProperty);
+        set => SetValue(SelectionPrefixProperty, value);
+    }
 
     /// <summary>把这块按键标记成可点的：点击落在它（或它的数字）上都会冒泡上来。</summary>
     private void WirePick(FrameworkElement element, string id)
@@ -298,8 +319,8 @@ public partial class MouseShapeView : UserControl
         if (SimpleMode)
         {
             // 不写次数，只写名字；选中那块用反色字压主题色
-            AddCaption("左键", 112, 156, leftFg, 22);
-            AddCaption("右键", 248, 156, rightFg, 22);
+            AddCaption("Left", 112, 156, leftFg, 22);
+            AddCaption("Right", 248, 156, rightFg, 22);
             return;
         }
 
@@ -406,16 +427,15 @@ public partial class MouseShapeView : UserControl
 
         if (SimpleMode)
         {
-            // 朴素模式：滚轮上只写「中键」，竖排两个字
+            // 朴素模式：滚轮太窄放不下单词，写成 MMB（Middle Mouse Button）的简写
             var caption = new TextBlock
             {
-                Text = "中\n键",
-                FontSize = 11,
+                Text = "MMB",
+                FontSize = 12,
                 TextAlignment = TextAlignment.Center,
                 Foreground = new SolidColorBrush(fg),
                 IsHitTestVisible = false,
             };
-            caption.LineHeight = Math.Round(caption.FontSize * 1.2, 1);
             _root.Children.Add(caption);
             var csize = TextSize(caption);
             Canvas.SetLeft(caption, x + w / 2 - csize.Width / 2);

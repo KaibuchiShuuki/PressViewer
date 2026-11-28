@@ -30,7 +30,7 @@ namespace PressViewer.Views;
 public partial class GamepadShapeView : UserControl
 {
     // 画布 1000×400，外面 Viewbox 等比缩放
-    private const double CanvasWidth = 1000;
+    private const double CanvasWidth = 880;
     private const double CanvasHeight = 520;
 
     /// <summary>
@@ -155,6 +155,29 @@ public partial class GamepadShapeView : UserControl
         get => (bool)GetValue(SimpleModeProperty);
         set => SetValue(SimpleModeProperty, value);
     }
+
+    /// <summary>
+    /// 选中集合的 key 前缀。键盘和手柄都有 A / B 这些同名键，
+    /// 用「来源:按键」拼出来的 token 比较，才不会串到一起。
+    /// </summary>
+    public static readonly DependencyProperty SelectionPrefixProperty = DependencyProperty.Register(
+        nameof(SelectionPrefix),
+        typeof(string),
+        typeof(GamepadShapeView),
+        new PropertyMetadata(null, (d, _) => ((GamepadShapeView)d).Refresh(force: true))
+    );
+
+    public string? SelectionPrefix
+    {
+        get => (string?)GetValue(SelectionPrefixProperty);
+        set => SetValue(SelectionPrefixProperty, value);
+    }
+
+    private bool IsSelected(string id) =>
+        SelectedKeys is not null
+        && SelectedKeys.Contains(
+            string.IsNullOrEmpty(SelectionPrefix) ? id : $"{SelectionPrefix}:{id}"
+        );
 
     /// <summary>从命中的元素往上找，看点到的是哪个键。</summary>
     private static string? HitId(object? source)
@@ -287,8 +310,7 @@ public partial class GamepadShapeView : UserControl
             int count = CountOf(v.Key.Id);
             var (bg, fg) = ThemeService.Heat(count, max, _heatMin);
 
-            bool picked =
-                PickerMode && SelectedKeys is not null && SelectedKeys.Contains(v.Key.Id);
+            bool picked = PickerMode && IsSelected(v.Key.Id);
             var accent = ThemeService.Accent;
             var idle = ThemeService.HeatIdle;
 
@@ -517,7 +539,7 @@ public partial class GamepadShapeView : UserControl
     /// <summary>悬停结束：按「是否已选」把描边改回常规样式，不重建整张图。</summary>
     private void RestorePlateBorder(KeyVisual v)
     {
-        bool picked = PickerMode && SelectedKeys is not null && SelectedKeys.Contains(v.Key.Id);
+        bool picked = PickerMode && IsSelected(v.Key.Id);
         ApplyPlateBorder(
             v,
             new SolidColorBrush(
@@ -660,7 +682,12 @@ public partial class GamepadShapeView : UserControl
             Canvas.SetTop(v.Number, k.Top + k.Height / 2 - ns.Height / 2);
 
             var ls = TextSize(v.Label);
-            Canvas.SetLeft(v.Label, k.Left + k.Width - ls.Width - 5);
+            // 左半边的键（LT / LB）把标签放左上，右半边（RT / RB 等）放右上，两侧对称
+            bool onLeftHalf = k.Left + k.Width / 2 < CanvasWidth / 2;
+            Canvas.SetLeft(
+                v.Label,
+                onLeftHalf ? k.Left + 5 : k.Left + k.Width - ls.Width - 5
+            );
             Canvas.SetTop(v.Label, k.Top + 3);
             return;
         }
