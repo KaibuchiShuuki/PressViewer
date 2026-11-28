@@ -222,11 +222,11 @@ public partial class TrendChartView : UserControl
             }
         }
 
-        // 纵轴上限留余量并取整，折线不会顶着天花板
-        int maxValue = NiceAxisMax(peak);
+        // 纵轴上限留余量、刻度取「好看」的步长
+        var (maxValue, tickStep) = NiceAxis(peak);
 
-        // Y 轴：4 条水平网格线 + 刻度
-        int ticks = 4;
+        // Y 轴：按步长画水平网格线 + 刻度
+        int ticks = Math.Max(1, maxValue / tickStep);
         for (int i = 0; i <= ticks; i++)
         {
             double ratio = i / (double)ticks;
@@ -235,7 +235,7 @@ public partial class TrendChartView : UserControl
 
             var label = new TextBlock
             {
-                Text = NumberFormatService.Format((int)Math.Round(maxValue * ratio)),
+                Text = NumberFormatService.Format(i * tickStep),
                 FontSize = 10,
                 Foreground = new SolidColorBrush(muted),
                 TextAlignment = TextAlignment.Right,
@@ -518,21 +518,41 @@ public partial class TrendChartView : UserControl
         return $"{hour:00}:00-{(hour + 1) % 24:00}:00";
     }
 
-    /// <summary>纵轴上限：先留 8% 余量，再取到能被 4 整除的「整」数，刻度就不会是 241 这种。</summary>
-    private static int NiceAxisMax(int peak)
+    /// <summary>
+    /// 纵轴刻度：先留 5% 余量，再挑一个「看着舒服」的步长（1 / 2 / 5 / 25 / 50 / 75 / 150 …），
+    /// 保证刻度落在 3~5 段之间，折线不会顶着天花板。
+    /// </summary>
+    private static (int Max, int Step) NiceAxis(int peak)
     {
         if (peak <= 0)
-            return 4;
+            return (4, 1);
 
-        double target = peak * 1.08 / 4.0;
-        double magnitude = Math.Pow(10, Math.Floor(Math.Log10(Math.Max(target, 1))));
-        double normalized = target / magnitude;
-        double stepUnit =
-            normalized <= 1 ? 1
-            : normalized <= 2 ? 2
-            : normalized <= 5 ? 5
-            : 10;
-        int step = (int)Math.Max(1, Math.Round(stepUnit * magnitude));
-        return step * 4;
+        // 比例按「好看」程度排：1 / 2 / 5 最规整，其余是可用的补充
+        double[] mantissas = { 1, 2, 5, 2.5, 1.5, 3, 4, 6, 7.5, 1.25, 8, 10 };
+        double target = peak * 1.05;
+
+        for (int exp = 0; exp <= 8; exp++)
+        {
+            double magnitude = Math.Pow(10, exp);
+            foreach (double mantissa in mantissas)
+            {
+                int step = (int)Math.Round(mantissa * magnitude);
+                if (step < 1)
+                    continue;
+
+                int segments = (int)Math.Ceiling(target / step);
+                if (segments < 3 || segments > 5)
+                    continue;
+
+                return (step * segments, step);
+            }
+        }
+
+        // 兜底：万以上的极端值，直接按整百向上取
+        int fallbackStep = (int)Math.Max(
+            100,
+            Math.Ceiling(target / 4 / 100.0) * 100
+        );
+        return (fallbackStep * 4, fallbackStep);
     }
 }

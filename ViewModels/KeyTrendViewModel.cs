@@ -372,7 +372,8 @@ public partial class KeyTrendViewModel : ViewModelBase
             );
         }
 
-        PickerSelectedIds = SelectedKeys.Select(k => k.Id).ToArray();
+        // 面板按「来源:键名」比对，键盘 A 与手柄 A 才不会被当成同一个
+        PickerSelectedIds = SelectedKeys.Select(k => k.Token).ToArray();
     }
 
     [RelayCommand]
