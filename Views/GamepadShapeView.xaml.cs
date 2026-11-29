@@ -365,10 +365,15 @@ public partial class GamepadShapeView : UserControl
         }
     }
 
-    /// <summary>键面/边框：圆形用 Path、方形用 Border，两种都设一遍。</summary>
+    /// <summary>键面/边框：圆形用 Ellipse、方形用 Border、路径用 Path，三种都设一遍。</summary>
     private static void ApplyPlateBorder(KeyVisual v, Brush brush, double thickness)
     {
-        if (v.Plate is Border border)
+        if (v.Plate is Ellipse ellipse)
+        {
+            ellipse.Stroke = brush;
+            ellipse.StrokeThickness = thickness;
+        }
+        else if (v.Plate is Border border)
         {
             border.BorderBrush = brush;
             border.BorderThickness = new Thickness(thickness);

@@ -15,6 +15,7 @@ public partial class GamepadCounterViewModel : ViewModelBase
     private readonly IGamepadHookService _hookService;
     private readonly IGamepadDatabaseService _dbService;
     private readonly IConfigurationService _configService;
+    private readonly System.Windows.Threading.DispatcherTimer _dateTimer;
     private DateTime _currentDate = DateTime.Today;
 
     public ObservableCollection<KeyCountItem> GamepadCounts { get; } = new();
@@ -60,8 +61,29 @@ public partial class GamepadCounterViewModel : ViewModelBase
         LoadAllCounts();
         LoadCountsForDate(DateTime.Today);
 
+        // 跨过午夜自动换天：手柄可能很久没人按，不能只靠下一次按下才发现是新的一天
+        _dateTimer = new System.Windows.Threading.DispatcherTimer
+        {
+            Interval = TimeSpan.FromSeconds(20),
+        };
+        _dateTimer.Tick += (_, _) => EnsureToday();
+        _dateTimer.Start();
+
         if (_configService.GetGamepadRecordingAutoStart())
             StartRecording();
+    }
+
+    /// <summary>跨过午夜后把「今天」的统计换成新的一天；没跨天就什么都不做。</summary>
+    public void EnsureToday()
+    {
+        DateTime today = DateTime.Today;
+        if (today == _currentDate)
+            return;
+
+        _currentDate = today;
+        LoadAllCounts();
+        if (SelectedDate?.Date == today)
+            LoadCountsForDate(today);
     }
 
     partial void OnIsRecordingChanged(bool value)
@@ -99,10 +121,9 @@ public partial class GamepadCounterViewModel : ViewModelBase
         );
 
         DateTime today = DateTime.Today;
-        if (today > _currentDate)
+        if (today != _currentDate)
         {
-            _currentDate = today;
-            LoadAllCounts();
+            EnsureToday();
             return;
         }
 

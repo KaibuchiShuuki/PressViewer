@@ -67,7 +67,7 @@ public partial class MouseShapeView : UserControl
         nameof(PickerMode),
         typeof(bool),
         typeof(MouseShapeView),
-        new PropertyMetadata(false, (d, _) => ((MouseShapeView)d).Redraw())
+        new PropertyMetadata(false, (d, _) => ((MouseShapeView)d).RedrawDeferred())
     );
 
     public bool PickerMode
@@ -80,7 +80,7 @@ public partial class MouseShapeView : UserControl
         nameof(SelectedKeys),
         typeof(IEnumerable<string>),
         typeof(MouseShapeView),
-        new PropertyMetadata(null, (d, _) => ((MouseShapeView)d).Redraw())
+        new PropertyMetadata(null, (d, _) => ((MouseShapeView)d).RedrawDeferred())
     );
 
     public IEnumerable<string>? SelectedKeys
@@ -99,7 +99,7 @@ public partial class MouseShapeView : UserControl
         nameof(SimpleMode),
         typeof(bool),
         typeof(MouseShapeView),
-        new PropertyMetadata(false, (d, _) => ((MouseShapeView)d).Redraw())
+        new PropertyMetadata(false, (d, _) => ((MouseShapeView)d).RedrawDeferred())
     );
 
     public bool SimpleMode
@@ -123,7 +123,7 @@ public partial class MouseShapeView : UserControl
         nameof(SelectionPrefix),
         typeof(string),
         typeof(MouseShapeView),
-        new PropertyMetadata(null, (d, _) => ((MouseShapeView)d).Redraw(force: true))
+        new PropertyMetadata(null, (d, _) => ((MouseShapeView)d).RedrawDeferred(force: true))
     );
 
     public string? SelectionPrefix
@@ -151,8 +151,58 @@ public partial class MouseShapeView : UserControl
             if (!PickerMode || _hoverId != id)
                 return;
             _hoverId = null;
-            Redraw(force: true);
+            RestorePlate(id);
         };
+    }
+
+    /// <summary>
+    /// 把重绘挪到输入事件之后再走：点击时 SelectedKeys 一变就会重画，
+    /// 如果直接在 MouseLeftButtonDown 的处理里清空画布，指针下那一块被换掉，下一次点击就落空了。
+    /// </summary>
+    private void RedrawDeferred(bool force = false)
+    {
+        Dispatcher.BeginInvoke(
+            System.Windows.Threading.DispatcherPriority.Input,
+            new Action(() => Redraw(force))
+        );
+    }
+
+    /// <summary>悬停结束：按「是否已选」把描边改回去，不重建整张图。</summary>
+    private void RestorePlate(string id)
+    {
+        Color outline = ThemeService.Blend(
+            ThemeService.HeatIdle,
+            ThemeService.MutedInk,
+            ThemeService.IsDark ? 0.55 : 0.35
+        );
+        bool picked = IsPicked(id);
+        var brush = new SolidColorBrush(picked ? ThemeService.Accent : outline);
+        double thickness = picked ? 2.8 : 1.4;
+
+        foreach (var child in _root.Children)
+        {
+            if (child is not FrameworkElement fe || fe.Tag as string != id)
+                continue;
+            switch (fe)
+            {
+                case System.Windows.Shapes.Path path:
+                    path.Stroke = brush;
+                    path.StrokeThickness = thickness;
+                    if (SimpleMode)
+                        path.Fill = picked
+                            ? new SolidColorBrush(ThemeService.Accent)
+                            : Grad3(ThemeService.HeatIdle, ThemeService.IsDark);
+                    break;
+                case Border border:
+                    border.BorderBrush = brush;
+                    border.BorderThickness = new Thickness(thickness);
+                    if (SimpleMode)
+                        border.Background = picked
+                            ? new SolidColorBrush(ThemeService.Accent)
+                            : Grad3(ThemeService.HeatIdle, ThemeService.IsDark);
+                    break;
+            }
+        }
     }
 
     private string _signature = string.Empty;
