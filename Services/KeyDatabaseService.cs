@@ -70,7 +70,8 @@ public class KeyDatabaseService : IKeyDatabaseService
     }
 
     /// <summary>按范围统计每个键的次数。范围为空表示全部时间。
-    /// 明细（KeyPressRecords）与按天汇总（KeyPressDaily）两边的数相加，压缩过历史数据也能算对。</summary>
+    /// 明细（KeyPressRecords）、按小时汇总（KeyPressHourly）、按天汇总（KeyPressDaily）三边相加，
+    /// 压缩过历史数据也能算对。</summary>
     public Dictionary<string, int> GetKeyCounts(DateTime? from, DateTime? to)
     {
         var counts = new Dictionary<string, int>();
@@ -118,6 +119,33 @@ public class KeyDatabaseService : IKeyDatabaseService
         }
 
         using (var reader = daily.ExecuteReader())
+        {
+            while (reader.Read())
+            {
+                string key = reader.GetString(0);
+                int value = (int)reader.GetInt64(1);
+                counts[key] = counts.TryGetValue(key, out int old) ? old + value : value;
+            }
+        }
+
+        var hourly = connection.CreateCommand();
+        if (from.HasValue && to.HasValue)
+        {
+            hourly.CommandText =
+                @"
+                SELECT Key, SUM(Count)
+                FROM KeyPressHourly
+                WHERE Day >= @fromDay AND Day < @toDay
+                GROUP BY Key";
+            hourly.Parameters.AddWithValue("@fromDay", from.Value.ToString("yyyy-MM-dd"));
+            hourly.Parameters.AddWithValue("@toDay", to.Value.ToString("yyyy-MM-dd"));
+        }
+        else
+        {
+            hourly.CommandText = "SELECT Key, SUM(Count) FROM KeyPressHourly GROUP BY Key";
+        }
+
+        using (var reader = hourly.ExecuteReader())
         {
             while (reader.Read())
             {

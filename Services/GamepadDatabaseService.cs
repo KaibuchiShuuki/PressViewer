@@ -126,6 +126,33 @@ public class GamepadDatabaseService : IGamepadDatabaseService
             }
         }
 
+        var hourly = connection.CreateCommand();
+        if (from.HasValue && to.HasValue)
+        {
+            hourly.CommandText =
+                @"
+                SELECT Button, SUM(Count)
+                FROM GamepadPressHourly
+                WHERE Day >= @fromDay AND Day < @toDay
+                GROUP BY Button";
+            hourly.Parameters.AddWithValue("@fromDay", from.Value.ToString("yyyy-MM-dd"));
+            hourly.Parameters.AddWithValue("@toDay", to.Value.ToString("yyyy-MM-dd"));
+        }
+        else
+        {
+            hourly.CommandText = "SELECT Button, SUM(Count) FROM GamepadPressHourly GROUP BY Button";
+        }
+
+        using (var reader = hourly.ExecuteReader())
+        {
+            while (reader.Read())
+            {
+                string button = reader.GetString(0);
+                int value = (int)reader.GetInt64(1);
+                counts[button] = counts.TryGetValue(button, out int old) ? old + value : value;
+            }
+        }
+
         return counts;
     }
 }

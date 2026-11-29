@@ -96,7 +96,10 @@ public class ClickDatabaseService : IClickDatabaseService
                 counts[reader.GetString(0)] = reader.GetInt32(1);
         }
 
-        MergeDaily(connection, counts, from.ToString("yyyy-MM-dd"), toExclusive.ToString("yyyy-MM-dd"));
+        string fromDay = from.ToString("yyyy-MM-dd");
+        string toDay = toExclusive.ToString("yyyy-MM-dd");
+        MergeDaily(connection, counts, fromDay, toDay);
+        MergeHourly(connection, counts, fromDay, toDay);
         return counts;
     }
 
@@ -137,6 +140,7 @@ public class ClickDatabaseService : IClickDatabaseService
         }
 
         MergeDaily(connection, counts, null, null);
+        MergeHourly(connection, counts, null, null);
         return counts;
     }
 
@@ -171,6 +175,40 @@ public class ClickDatabaseService : IClickDatabaseService
         else
         {
             cmd.CommandText = "SELECT Button, SUM(Count) FROM ClickDaily GROUP BY Button";
+        }
+
+        using var reader = cmd.ExecuteReader();
+        while (reader.Read())
+        {
+            string button = reader.GetString(0);
+            int value = (int)reader.GetInt64(1);
+            counts[button] = counts.TryGetValue(button, out int old) ? old + value : value;
+        }
+    }
+
+    /// <summary>把按小时汇总的那部分加进结果；fromDay / toDay 为空表示全部时间。</summary>
+    private static void MergeHourly(
+        SqliteConnection connection,
+        Dictionary<string, int> counts,
+        string? fromDay,
+        string? toDay
+    )
+    {
+        using var cmd = connection.CreateCommand();
+        if (fromDay is not null && toDay is not null)
+        {
+            cmd.CommandText =
+                @"
+        SELECT Button, SUM(Count)
+        FROM ClickHourly
+        WHERE Day >= @fromDay AND Day < @toDay
+        GROUP BY Button";
+            cmd.Parameters.AddWithValue("@fromDay", fromDay);
+            cmd.Parameters.AddWithValue("@toDay", toDay);
+        }
+        else
+        {
+            cmd.CommandText = "SELECT Button, SUM(Count) FROM ClickHourly GROUP BY Button";
         }
 
         using var reader = cmd.ExecuteReader();
