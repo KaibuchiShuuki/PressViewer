@@ -502,6 +502,11 @@ public sealed class ProcessUsageTracker : IDisposable
     /// </summary>
     private AppSessionState OpenSessionFor(string appName, DateTime startTime, string? windowTitle)
     {
+        // 进程跨天一直没退出时 StartTime 还停在昨天，会话要落在今天；否则每天启动程序
+        // 都会在旧日期下再插一条同起点的行，按天汇总时同一段使用时间被算两遍。
+        if (startTime.Date < DateTime.Today)
+            startTime = DateTime.Today;
+
         string? title = string.IsNullOrWhiteSpace(windowTitle) ? null : windowTitle.Trim();
         string key = $"{appName.ToLowerInvariant()}|{startTime:yyyy-MM-dd HH:mm:ss.fff}";
 
