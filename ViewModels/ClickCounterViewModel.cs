@@ -2,6 +2,7 @@ using System.Windows.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using PressViewer.Models;
+using PressViewer.Services;
 using PressViewer.Services.Interfaces;
 
 namespace PressViewer.ViewModels;
@@ -79,6 +80,7 @@ public partial class ClickCounterViewModel : ViewModelBase
         LoadCountsForDate(SelectedDate);
 
         _hookService.MouseClicked += OnMouseClicked;
+        DayRollover.Rolled += OnDayRolled;
 
         if (_configService.GetRecordingAutoStart())
         {
@@ -116,6 +118,15 @@ public partial class ClickCounterViewModel : ViewModelBase
     }
 
     private DateTime _lastRefreshDate = DateTime.Today;
+
+    private void OnDayRolled(object? sender, EventArgs e)
+    {
+        _lastRefreshDate = DateTime.Today;
+        RefreshDailyCounts();
+        if (SelectedDate.Date == DateTime.Today)
+            LoadCountsForDate(DateTime.Today);
+        OnPropertyChanged(nameof(MouseTodayClicks));
+    }
 
     private void OnMouseClicked(string button)
     {

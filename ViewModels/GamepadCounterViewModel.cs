@@ -4,6 +4,7 @@ using System.Windows.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using PressViewer.Models;
+using PressViewer.Services;
 using PressViewer.Services.Interfaces;
 using Brush = System.Windows.Media.Brush;
 using WpfApplication = System.Windows.Application;
@@ -15,7 +16,6 @@ public partial class GamepadCounterViewModel : ViewModelBase
     private readonly IGamepadHookService _hookService;
     private readonly IGamepadDatabaseService _dbService;
     private readonly IConfigurationService _configService;
-    private readonly System.Windows.Threading.DispatcherTimer _dateTimer;
     private DateTime _currentDate = DateTime.Today;
 
     public ObservableCollection<KeyCountItem> GamepadCounts { get; } = new();
@@ -62,12 +62,7 @@ public partial class GamepadCounterViewModel : ViewModelBase
         LoadCountsForDate(DateTime.Today);
 
         // 跨过午夜自动换天：手柄可能很久没人按，不能只靠下一次按下才发现是新的一天
-        _dateTimer = new System.Windows.Threading.DispatcherTimer
-        {
-            Interval = TimeSpan.FromSeconds(20),
-        };
-        _dateTimer.Tick += (_, _) => EnsureToday();
-        _dateTimer.Start();
+        DayRollover.Rolled += OnDayRolled;
 
         if (_configService.GetGamepadRecordingAutoStart())
             StartRecording();
@@ -85,6 +80,8 @@ public partial class GamepadCounterViewModel : ViewModelBase
         if (SelectedDate?.Date == today)
             LoadCountsForDate(today);
     }
+
+    private void OnDayRolled(object? sender, EventArgs e) => EnsureToday();
 
     partial void OnIsRecordingChanged(bool value)
     {

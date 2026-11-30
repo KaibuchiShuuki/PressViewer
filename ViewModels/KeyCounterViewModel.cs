@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Windows.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using PressViewer.Services;
 using PressViewer.Services.Interfaces;
 using WpfApplication = System.Windows.Application;
 
@@ -71,6 +72,7 @@ public partial class KeyCounterViewModel : ViewModelBase
         _configService = configService;
 
         _hookService.KeyPressed += OnKeyPressed;
+        DayRollover.Rolled += OnDayRolled;
 
         LoadAllCounts();
         LoadSelectedDate();
@@ -118,6 +120,14 @@ public partial class KeyCounterViewModel : ViewModelBase
                 OnPropertyChanged(nameof(KeyTotalPresses));
             });
         }
+    }
+
+    private void OnDayRolled(object? sender, EventArgs e)
+    {
+        _currentDate = DateTime.Today;
+        LoadAllCounts();
+        if (SelectedDate?.Date == DateTime.Today)
+            LoadSelectedDate();
     }
 
     private void LoadSelectedDate()
