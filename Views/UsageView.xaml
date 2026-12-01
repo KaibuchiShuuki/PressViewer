@@ -54,100 +54,152 @@
         TextWrapping="Wrap" />
     </Border>
 
-    <!--  历史使用时长：最近四个月的日历热力图  -->
+    <!--  历史使用时长：单月日历热力图  -->
     <Border
       Grid.Row="3"
       Margin="0,12,0,0"
       Padding="0"
       Style="{StaticResource Card}">
       <StackPanel>
-        <TextBlock
-          Margin="18,14,18,10"
-          Style="{StaticResource SectionTitle}"
-          Text="历史使用时长" />
-        <ItemsControl Margin="14,0,14,12" ItemsSource="{Binding CalendarMonths}">
-          <ItemsControl.ItemsPanel>
-            <ItemsPanelTemplate>
-              <WrapPanel />
-            </ItemsPanelTemplate>
-          </ItemsControl.ItemsPanel>
+        <Grid Margin="18,14,18,8">
+          <TextBlock
+            VerticalAlignment="Center"
+            Style="{StaticResource SectionTitle}"
+            Text="历史使用时长" />
+          <StackPanel
+            HorizontalAlignment="Right"
+            VerticalAlignment="Center"
+            Orientation="Horizontal">
+            <Button
+              MinWidth="30"
+              Padding="0"
+              Command="{Binding PreviousMonthCommand}"
+              Content="‹"
+              FontSize="16"
+              ToolTip="上个月" />
+            <ComboBox
+              Width="88"
+              Margin="6,0,2,0"
+              VerticalContentAlignment="Center"
+              ItemsSource="{Binding Years}"
+              SelectedItem="{Binding SelectedYear, Mode=TwoWay}" />
+            <TextBlock
+              VerticalAlignment="Center"
+              Foreground="{DynamicResource SubInkBrush}"
+              Text="年" />
+            <ComboBox
+              Width="64"
+              Margin="6,0,2,0"
+              VerticalContentAlignment="Center"
+              ItemsSource="{Binding Months}"
+              SelectedItem="{Binding SelectedMonth, Mode=TwoWay}" />
+            <TextBlock
+              VerticalAlignment="Center"
+              Foreground="{DynamicResource SubInkBrush}"
+              Text="月" />
+            <Button
+              MinWidth="30"
+              Margin="6,0,0,0"
+              Padding="0"
+              Command="{Binding NextMonthCommand}"
+              Content="›"
+              FontSize="16"
+              IsEnabled="{Binding CanGoNextMonth}"
+              ToolTip="下个月" />
+          </StackPanel>
+        </Grid>
+
+        <StackPanel
+          Margin="18,0,18,2"
+          HorizontalAlignment="Center"
+          Orientation="Horizontal">
+          <TextBlock Width="44" TextAlignment="Center" FontSize="11" Foreground="{DynamicResource MutedBrush}" Text="一" />
+          <TextBlock Width="44" TextAlignment="Center" FontSize="11" Foreground="{DynamicResource MutedBrush}" Text="二" />
+          <TextBlock Width="44" TextAlignment="Center" FontSize="11" Foreground="{DynamicResource MutedBrush}" Text="三" />
+          <TextBlock Width="44" TextAlignment="Center" FontSize="11" Foreground="{DynamicResource MutedBrush}" Text="四" />
+          <TextBlock Width="44" TextAlignment="Center" FontSize="11" Foreground="{DynamicResource MutedBrush}" Text="五" />
+          <TextBlock Width="44" TextAlignment="Center" FontSize="11" Foreground="{DynamicResource MutedBrush}" Text="六" />
+          <TextBlock Width="44" TextAlignment="Center" FontSize="11" Foreground="{DynamicResource MutedBrush}" Text="日" />
+        </StackPanel>
+
+        <ItemsControl
+          Margin="18,0,18,16"
+          HorizontalAlignment="Center"
+          ItemsSource="{Binding CalendarMonth.Weeks}">
           <ItemsControl.ItemTemplate>
             <DataTemplate>
-              <StackPanel Margin="0,0,16,10">
-                <TextBlock
-                  Margin="2,0,0,6"
-                  FontSize="12"
-                  FontWeight="SemiBold"
-                  Foreground="{DynamicResource SubInkBrush}"
-                  Text="{Binding Title}" />
-                <ItemsControl ItemsSource="{Binding Weeks}">
-                  <ItemsControl.ItemTemplate>
-                    <DataTemplate>
-                      <ItemsControl ItemsSource="{Binding Days}">
-                        <ItemsControl.ItemsPanel>
-                          <ItemsPanelTemplate>
-                            <StackPanel Orientation="Horizontal" />
-                          </ItemsPanelTemplate>
-                        </ItemsControl.ItemsPanel>
-                        <ItemsControl.ItemTemplate>
-                          <DataTemplate>
-                            <Border
-                              Width="20"
-                              Height="20"
-                              Margin="2"
-                              Background="{Binding Background}"
-                              CornerRadius="4"
-                              ToolTipService.IsEnabled="{Binding HasUsage}">
-                              <Border.ToolTip>
-                                <ToolTip
-                                  Padding="10,7"
-                                  Background="{DynamicResource CardBrush}"
-                                  BorderBrush="{DynamicResource CardBorderBrush}"
-                                  BorderThickness="1"
-                                  HasDropShadow="False">
-                                  <StackPanel>
-                                    <TextBlock
-                                      FontSize="12.5"
-                                      FontWeight="SemiBold"
-                                      Foreground="{DynamicResource InkBrush}"
-                                      Text="{Binding ToolTipDate}" />
-                                    <TextBlock
-                                      Margin="0,4,0,0"
-                                      FontSize="12.5"
-                                      Foreground="{DynamicResource InkBrush}"
-                                      Text="{Binding ToolTipDuration}" />
-                                    <TextBlock
-                                      Margin="0,2,0,0"
-                                      FontSize="11.5"
-                                      Foreground="{DynamicResource MutedBrush}"
-                                      Text="{Binding ToolTipCorrected}">
-                                      <TextBlock.Style>
-                                        <Style TargetType="TextBlock">
-                                          <Style.Triggers>
-                                            <DataTrigger Binding="{Binding ToolTipCorrected}" Value="">
-                                              <Setter Property="Visibility" Value="Collapsed" />
-                                            </DataTrigger>
-                                          </Style.Triggers>
-                                        </Style>
-                                      </TextBlock.Style>
-                                    </TextBlock>
-                                  </StackPanel>
-                                </ToolTip>
-                              </Border.ToolTip>
-                              <TextBlock
-                                HorizontalAlignment="Center"
-                                VerticalAlignment="Center"
-                                FontSize="9"
-                                Foreground="{Binding Foreground}"
-                                Text="{Binding DayText}" />
-                            </Border>
-                          </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                      </ItemsControl>
-                    </DataTemplate>
-                  </ItemsControl.ItemTemplate>
-                </ItemsControl>
-              </StackPanel>
+              <ItemsControl ItemsSource="{Binding Days}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <StackPanel Orientation="Horizontal" />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Border
+                      Width="38"
+                      Height="38"
+                      Margin="3"
+                      Background="{Binding Background}"
+                      CornerRadius="7"
+                      ToolTipService.IsEnabled="{Binding HasUsage}">
+                      <Border.ToolTip>
+                        <ToolTip
+                          Padding="0"
+                          Background="Transparent"
+                          BorderThickness="0"
+                          HasDropShadow="False">
+                          <ToolTip.Template>
+                            <ControlTemplate TargetType="ToolTip">
+                              <Border
+                                Padding="11,8"
+                                Background="{DynamicResource CardBrush}"
+                                BorderBrush="{DynamicResource CardBorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="10">
+                                <ContentPresenter />
+                              </Border>
+                            </ControlTemplate>
+                          </ToolTip.Template>
+                          <StackPanel>
+                            <TextBlock
+                              FontSize="12.5"
+                              FontWeight="SemiBold"
+                              Foreground="{DynamicResource InkBrush}"
+                              Text="{Binding ToolTipDate}" />
+                            <TextBlock
+                              Margin="0,4,0,0"
+                              FontSize="12.5"
+                              Foreground="{DynamicResource InkBrush}"
+                              Text="{Binding ToolTipDuration}" />
+                            <TextBlock
+                              Margin="0,2,0,0"
+                              FontSize="11.5"
+                              Foreground="{DynamicResource MutedBrush}"
+                              Text="{Binding ToolTipCorrected}">
+                              <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                  <Style.Triggers>
+                                    <DataTrigger Binding="{Binding ToolTipCorrected}" Value="">
+                                      <Setter Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                  </Style.Triggers>
+                                </Style>
+                              </TextBlock.Style>
+                            </TextBlock>
+                          </StackPanel>
+                        </ToolTip>
+                      </Border.ToolTip>
+                      <TextBlock
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        FontSize="12"
+                        Foreground="{Binding Foreground}"
+                        Text="{Binding DayText}" />
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
             </DataTemplate>
           </ItemsControl.ItemTemplate>
         </ItemsControl>

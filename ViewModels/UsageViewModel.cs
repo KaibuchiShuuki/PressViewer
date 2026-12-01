@@ -8,6 +8,7 @@ using System.Windows.Threading;
 using Brush = System.Windows.Media.Brush;
 using Color = System.Windows.Media.Color;
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
 using PressViewer.Models;
@@ -55,7 +56,27 @@ public partial class UsageViewModel : ViewModelBase
     private ObservableCollection<DailyUsage> _history = new();
 
     [ObservableProperty]
-    private ObservableCollection<UsageMonthCalendar> _calendarMonths = new();
+    private UsageMonthCalendar? _calendarMonth;
+
+    [ObservableProperty]
+    private string _monthTitle = string.Empty;
+
+    [ObservableProperty]
+    private int _selectedYear;
+
+    [ObservableProperty]
+    private int _selectedMonth;
+
+    [ObservableProperty]
+    private bool _canGoNextMonth;
+
+    /// <summary>日历可选的年份（有记录的年份到今年）。</summary>
+    public ObservableCollection<int> Years { get; } = new();
+
+    public IReadOnlyList<int> Months { get; } = Enumerable.Range(1, 12).ToArray();
+
+    private bool _syncingCalendar;
+    private static DateTime ThisMonthStart => new(DateTime.Today.Year, DateTime.Today.Month, 1);
 
     private SessionEvent? _activeSessionStartEvent;
     private DateTime? _activeSessionStartTime;
@@ -92,6 +113,9 @@ public partial class UsageViewModel : ViewModelBase
                 _isRefreshing = false;
             }
         };
+        var today = DateTime.Today;
+        _selectedYear = today.Year;
+        _selectedMonth = today.Month;
         _refreshTimer.Start();
         _ = RefreshAllAsync();
     }
@@ -173,7 +197,7 @@ public partial class UsageViewModel : ViewModelBase
                 conn.Open();
                 var cmd = conn.CreateCommand();
                 cmd.CommandText =
-                    "SELECT Date, Seconds FROM DailyUsage ORDER BY Date DESC LIMIT 400";
+                    "SELECT Date, Seconds FROM DailyUsage ORDER BY Date DESC LIMIT 2000";
                 var dbRecords = new List<DailyUsage>();
                 using (var reader = cmd.ExecuteReader())
                 {
@@ -321,25 +345,80 @@ public partial class UsageViewModel : ViewModelBase
             }
         });
         History = list;
+        RefreshYearOptions();
         RebuildCalendar();
     }
 
     private void OnThemeChanged() => RebuildCalendar();
 
-    /// <summary>按主题当前的深浅与色标，重画最近四个月的日历（含本月）。</summary>
+    partial void OnSelectedYearChanged(int value) => RebuildCalendar();
+
+    partial void OnSelectedMonthChanged(int value) => RebuildCalendar();
+
+    private DateTime SelectedMonthStart =>
+        new(
+            SelectedYear == 0 ? DateTime.Today.Year : SelectedYear,
+            SelectedMonth == 0 ? DateTime.Today.Month : SelectedMonth,
+            1
+        );
+
+    [RelayCommand]
+    private void PreviousMonth() => GoToMonth(SelectedMonthStart.AddMonths(-1));
+
+    [RelayCommand]
+    private void NextMonth() => GoToMonth(SelectedMonthStart.AddMonths(1));
+
+    private void GoToMonth(DateTime monthStart)
+    {
+        if (monthStart > ThisMonthStart)
+            return;
+        _syncingCalendar = true;
+        SelectedYear = monthStart.Year;
+        SelectedMonth = monthStart.Month;
+        _syncingCalendar = false;
+        RebuildCalendar();
+    }
+
+    /// <summary>按主题当前的深浅与色标，重画当前选中月份的日历。</summary>
     private void RebuildCalendar()
     {
-        var months = new ObservableCollection<UsageMonthCalendar>();
-        var today = DateTime.Today;
-        var firstMonth = new DateTime(today.Year, today.Month, 1).AddMonths(-3);
-        for (int i = 0; i < 4; i++)
-            months.Add(BuildMonth(firstMonth.AddMonths(i)));
-        CalendarMonths = months;
+        if (_syncingCalendar)
+            return;
+
+        var monthStart = SelectedMonthStart;
+        if (monthStart > ThisMonthStart)
+        {
+            _syncingCalendar = true;
+            SelectedYear = ThisMonthStart.Year;
+            SelectedMonth = ThisMonthStart.Month;
+            _syncingCalendar = false;
+            monthStart = ThisMonthStart;
+        }
+
+        CalendarMonth = BuildMonth(monthStart);
+        MonthTitle = $"{monthStart.Year} 年 {monthStart.Month} 月";
+        CanGoNextMonth = monthStart < ThisMonthStart;
+    }
+
+    /// <summary>按已加载的记录刷新年份下拉，最早记录年到今年。</summary>
+    private void RefreshYearOptions()
+    {
+        int earliest = DateTime.Today.Year;
+        if (_usageByDay.Count > 0)
+            earliest = Math.Min(earliest, _usageByDay.Keys.Min(d => d.Year));
+
+        var years = Enumerable.Range(earliest, DateTime.Today.Year - earliest + 1).ToList();
+        if (!Years.SequenceEqual(years))
+        {
+            Years.Clear();
+            foreach (var year in years)
+                Years.Add(year);
+        }
     }
 
     private UsageMonthCalendar BuildMonth(DateTime monthStart)
     {
-        var month = new UsageMonthCalendar { Title = $"{monthStart.Month} 月" };
+        var month = new UsageMonthCalendar { Title = $"{monthStart.Year} 年 {monthStart.Month} 月" };
         var monthEnd = monthStart.AddMonths(1);
         // 周一排在每行第一格
         int offset = ((int)monthStart.DayOfWeek + 6) % 7;
@@ -376,11 +455,11 @@ public partial class UsageViewModel : ViewModelBase
         else
         {
             // 0~24 小时线性映射，不用相对刻度：满格就是当天真的用满一天
-            double t = Math.Clamp(usage.Seconds / 86400.0, 0.03, 1.0);
+            double t = Math.Clamp(usage.Seconds / 172800.0, 0.02, 1.0);
             var (bg, _) = ThemeService.HeatFromT(t);
             // 深色主题的色标起点本身是浅色，直接铺在暗底上会亮成白块；先压回底色再随热度抬亮
             if (ThemeService.IsDark)
-                bg = ThemeService.Blend(ThemeService.HeatIdle, bg, 0.18 + 0.82 * t);
+                bg = ThemeService.Blend(ThemeService.HeatIdle, bg, 0.35 + 0.65 * Math.Sqrt(t));
             background = Frozen(bg);
             foreground = Frozen(ThemeService.HeatText(bg));
         }
