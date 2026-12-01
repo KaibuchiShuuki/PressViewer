@@ -5,6 +5,13 @@ public class AppSettings
     public RecordingSettings Recording { get; set; } = new();
     public GeneralSettings General { get; set; } = new();
     public AppearanceSettings Appearance { get; set; } = new();
+    public UsageSettings Usage { get; set; } = new();
+}
+
+public class UsageSettings
+{
+    /// <summary>会话事件保留天数；0 = 永久保留。</summary>
+    public int SessionEventRetentionDays { get; set; } = 7;
 }
 
 public class RecordingSettings

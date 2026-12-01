@@ -50,4 +50,10 @@ public interface IConfigurationService
 
     /// <summary>把内存中的设置写回 appsettings.json。</summary>
     void Save();
+
+    // ---------- 使用统计 ----------
+    /// <summary>会话事件保留天数；0 = 永久保留。</summary>
+    int GetSessionEventRetentionDays();
+
+    void SetSessionEventRetentionDays(int days);
 }

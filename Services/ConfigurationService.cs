@@ -138,4 +138,13 @@ public class ConfigurationService : IConfigurationService
         _appSettings.General.IsLogExpanded = expanded;
         Save();
     }
+
+    // ---------- 使用统计 ----------
+    public int GetSessionEventRetentionDays() => _appSettings.Usage.SessionEventRetentionDays;
+
+    public void SetSessionEventRetentionDays(int days)
+    {
+        _appSettings.Usage.SessionEventRetentionDays = days;
+        Save();
+    }
 }

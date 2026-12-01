@@ -1,12 +1,18 @@
 using System.Collections.ObjectModel;
+using System.Globalization;
 using System.IO;
 using System.IO.Pipes;
 using System.Text;
+using System.Windows.Media;
 using System.Windows.Threading;
+using Brush = System.Windows.Media.Brush;
+using Color = System.Windows.Media.Color;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
 using PressViewer.Models;
+using PressViewer.Services;
+using PressViewer.Services.Interfaces;
 
 namespace PressViewer.ViewModels;
 
@@ -35,12 +41,21 @@ public partial class UsageViewModel : ViewModelBase
     private const string PipeName = "UsageTrackerPipe";
     private readonly DispatcherTimer _refreshTimer;
     private readonly ILogger<UsageViewModel> _logger;
+    private readonly IConfigurationService _config;
+
+    /// <summary>按自然日缓存的使用秒数，用来在主题切换时重算日历颜色，不必重读数据库。</summary>
+    private readonly Dictionary<DateTime, (long Seconds, long? Corrected)> _usageByDay = new();
+
+    private string? _lastCleanupCutoff;
 
     [ObservableProperty]
     private string _todayUsageText = "00:00:00";
 
     [ObservableProperty]
     private ObservableCollection<DailyUsage> _history = new();
+
+    [ObservableProperty]
+    private ObservableCollection<UsageMonthCalendar> _calendarMonths = new();
 
     private SessionEvent? _activeSessionStartEvent;
     private DateTime? _activeSessionStartTime;
@@ -51,9 +66,11 @@ public partial class UsageViewModel : ViewModelBase
     [ObservableProperty]
     private ObservableCollection<SessionEvent> _sessionEvents = new();
 
-    public UsageViewModel(ILogger<UsageViewModel> logger)
+    public UsageViewModel(ILogger<UsageViewModel> logger, IConfigurationService config)
     {
         _logger = logger;
+        _config = config;
+        ThemeService.Changed += OnThemeChanged;
         _refreshTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
         _refreshTimer.Tick += async (_, _) =>
         {
@@ -156,7 +173,7 @@ public partial class UsageViewModel : ViewModelBase
                 conn.Open();
                 var cmd = conn.CreateCommand();
                 cmd.CommandText =
-                    "SELECT Date, Seconds FROM DailyUsage ORDER BY Date DESC LIMIT 30";
+                    "SELECT Date, Seconds FROM DailyUsage ORDER BY Date DESC LIMIT 400";
                 var dbRecords = new List<DailyUsage>();
                 using (var reader = cmd.ExecuteReader())
                 {
@@ -267,6 +284,7 @@ public partial class UsageViewModel : ViewModelBase
                 }
 
                 // 3. 对比并填充修正值与原因
+                _usageByDay.Clear();
                 foreach (var record in dbRecords)
                 {
                     if (eventDailySeconds.TryGetValue(record.Date, out var corrected))
@@ -292,6 +310,8 @@ public partial class UsageViewModel : ViewModelBase
                         if (notes.Count > 0)
                             record.CorrectionReason = string.Join("；", notes);
                     }
+                    if (DateTime.TryParse(record.Date, out var day))
+                        _usageByDay[day.Date] = (record.Seconds, record.CorrectedSeconds);
                     list.Add(record);
                 }
             }
@@ -301,6 +321,87 @@ public partial class UsageViewModel : ViewModelBase
             }
         });
         History = list;
+        RebuildCalendar();
+    }
+
+    private void OnThemeChanged() => RebuildCalendar();
+
+    /// <summary>按主题当前的深浅与色标，重画最近四个月的日历（含本月）。</summary>
+    private void RebuildCalendar()
+    {
+        var months = new ObservableCollection<UsageMonthCalendar>();
+        var today = DateTime.Today;
+        var firstMonth = new DateTime(today.Year, today.Month, 1).AddMonths(-3);
+        for (int i = 0; i < 4; i++)
+            months.Add(BuildMonth(firstMonth.AddMonths(i)));
+        CalendarMonths = months;
+    }
+
+    private UsageMonthCalendar BuildMonth(DateTime monthStart)
+    {
+        var month = new UsageMonthCalendar { Title = $"{monthStart.Month} 月" };
+        var monthEnd = monthStart.AddMonths(1);
+        // 周一排在每行第一格
+        int offset = ((int)monthStart.DayOfWeek + 6) % 7;
+        var cursor = monthStart.AddDays(-offset);
+        while (cursor < monthEnd)
+        {
+            var week = new UsageWeekRow();
+            for (int d = 0; d < 7; d++)
+            {
+                var date = cursor.AddDays(d);
+                week.Days.Add(
+                    date < monthStart || date >= monthEnd ? new UsageDayCell() : BuildCell(date)
+                );
+            }
+            month.Weeks.Add(week);
+            cursor = cursor.AddDays(7);
+        }
+        return month;
+    }
+
+    private UsageDayCell BuildCell(DateTime date)
+    {
+        bool has = _usageByDay.TryGetValue(date, out var usage);
+
+        Brush background;
+        Brush foreground;
+        if (!has || usage.Seconds <= 0)
+        {
+            // 没用过的日子不参与渐变，只留一个空格子
+            background = Frozen(ThemeService.HeatIdle);
+            foreground = Frozen(ThemeService.MutedInk);
+        }
+        else
+        {
+            // 0~24 小时线性映射，不用相对刻度：满格就是当天真的用满一天
+            double t = Math.Clamp(usage.Seconds / 86400.0, 0.03, 1.0);
+            var (bg, fg) = ThemeService.HeatFromT(t);
+            background = Frozen(bg);
+            foreground = Frozen(fg);
+        }
+
+        return new UsageDayCell
+        {
+            Date = date,
+            DayText = date.Day.ToString(CultureInfo.InvariantCulture),
+            HasUsage = has,
+            Background = background,
+            Foreground = foreground,
+            ToolTipDate = date.ToString("M月d日 dddd", CultureInfo.GetCultureInfo("zh-CN")),
+            ToolTipDuration = has ? $"使用时长  {FormatSeconds(usage.Seconds)}" : string.Empty,
+            ToolTipCorrected =
+                has && usage.Corrected is long corrected
+                    ? $"修正时长  {FormatSeconds(corrected)}"
+                    : string.Empty,
+        };
+    }
+
+    private static SolidColorBrush Frozen(System.Windows.Media.Color color)
+    {
+        var brush = new SolidColorBrush(color);
+        brush.Freeze();
+        return brush;
     }
 
     private async Task LoadSessionEventsAsync()
@@ -317,6 +418,7 @@ public partial class UsageViewModel : ViewModelBase
             {
                 using var conn = new SqliteConnection($"Data Source={DbPath}");
                 conn.Open();
+                CleanupOldEvents(conn);
                 var cmd = conn.CreateCommand();
                 cmd.CommandText =
                     @"
@@ -488,6 +590,41 @@ public partial class UsageViewModel : ViewModelBase
         //     activeStartTime?.ToString("yyyy-MM-dd HH:mm:ss") ?? "无",
         //     activeStartTime.HasValue ? (long)(DateTime.Now - activeStartTime.Value).TotalSeconds : 0
         // );
+    }
+
+    /// <summary>
+    /// 按设置清掉过期的会话事件。同一天同一阈值只清一次；改了保留天数会立刻再清一次。
+    /// </summary>
+    private void CleanupOldEvents(SqliteConnection conn)
+    {
+        int days;
+        try
+        {
+            days = _config.GetSessionEventRetentionDays();
+        }
+        catch
+        {
+            return;
+        }
+        if (days <= 0)
+            return;
+
+        var cutoff = DateTime.Today.AddDays(-days).ToString("yyyy-MM-dd");
+        if (string.Equals(cutoff, _lastCleanupCutoff, StringComparison.Ordinal))
+            return;
+
+        try
+        {
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "DELETE FROM SessionEvents WHERE Date < $cutoff";
+            cmd.Parameters.AddWithValue("$cutoff", cutoff);
+            cmd.ExecuteNonQuery();
+            _lastCleanupCutoff = cutoff;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "清理过期会话事件失败");
+        }
     }
 
     private static string FormatSeconds(long sec)

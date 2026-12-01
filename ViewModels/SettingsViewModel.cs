@@ -61,8 +61,19 @@ public partial class SettingsViewModel : ViewModelBase
         _config.SetGamepadRecordingAutoStart(value);
     }
 
-    public string DataFolder => AppDataPathHelper.GetAppDataFolder();
+    /// <summary>会话事件保留天数，0 = 永久保留。</summary>
+    private static readonly int[] RetentionDays = [7, 14, 30, 90, 0];
 
+    [ObservableProperty]
+    private int _sessionEventRetentionIndex;
+
+    partial void OnSessionEventRetentionIndexChanged(int value)
+    {
+        if (value >= 0 && value < RetentionDays.Length)
+            _config.SetSessionEventRetentionDays(RetentionDays[value]);
+    }
+
+    public string DataFolder => AppDataPathHelper.GetAppDataFolder();
     public string VersionText => AppVersion.Display;
 
     /// <summary>压缩功能的说明 / 结果文案。</summary>
@@ -93,6 +104,7 @@ public partial class SettingsViewModel : ViewModelBase
             ? 1
             : 0;
         _isAutoStartMonitoring = config.GetAutoStartMonitoring();
+        _sessionEventRetentionIndex = Math.Max(0, Array.IndexOf(RetentionDays, config.GetSessionEventRetentionDays()));
 
         // 体积统计要扫三个库，放后台，别卡住设置页出现
         RefreshEstimateInBackground();

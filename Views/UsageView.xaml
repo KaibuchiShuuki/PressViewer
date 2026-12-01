@@ -8,7 +8,7 @@
       <RowDefinition Height="Auto" />
       <RowDefinition Height="Auto" />
       <RowDefinition Height="Auto" />
-      <RowDefinition Height="*" />
+      <RowDefinition Height="Auto" />
       <RowDefinition Height="*" />
     </Grid.RowDefinitions>
 
@@ -50,65 +50,108 @@
       <TextBlock
         FontSize="12"
         Foreground="{DynamicResource SubInkBrush}"
-        Text="本页使用时长来自后台 UsageTracker 服务。服务按「会话整段记在会话开始的那一天」写入数据库；跨午夜的会话会被修正拆分到实际所属日期，因此个别日期的「修正时长」与数据库存在分钟级差异（原因见「修正原因」列），其余日期通常只有秒级计时误差。"
+        Text="本页使用时长来自后台 UsageTracker 服务。服务按「会话整段记在会话开始的那一天」写入数据库；跨午夜的会话会被修正拆分到实际所属日期。日历颜色按 0–24 小时线性映射，鼠标悬停可以看到当天时长与修正时长。"
         TextWrapping="Wrap" />
     </Border>
 
-    <!--  历史使用时长  -->
+    <!--  历史使用时长：最近四个月的日历热力图  -->
     <Border
       Grid.Row="3"
       Margin="0,12,0,0"
       Padding="0"
       Style="{StaticResource Card}">
-      <DockPanel>
+      <StackPanel>
         <TextBlock
           Margin="18,14,18,10"
-          DockPanel.Dock="Top"
           Style="{StaticResource SectionTitle}"
           Text="历史使用时长" />
-        <DataGrid
-          Margin="0,0,0,10"
-          ClipboardCopyMode="IncludeHeader"
-          ItemsSource="{Binding History}"
-          Style="{StaticResource DataGridFlat}">
-          <DataGrid.Columns>
-            <DataGridTextColumn
-              Width="120"
-              Binding="{Binding Date}"
-              Header="日期" />
-            <DataGridTextColumn
-              Width="200"
-              Binding="{Binding FormattedTime}"
-              Header="时长（数据库）" />
-            <DataGridTextColumn
-              Width="200"
-              Binding="{Binding FormattedCorrectedTime}"
-              Header="修正时长">
-              <DataGridTextColumn.ElementStyle>
-                <Style TargetType="TextBlock">
-                  <Setter Property="Foreground" Value="{DynamicResource InkBrush}" />
-                  <Style.Triggers>
-                    <DataTrigger Binding="{Binding HasDiscrepancy}" Value="True">
-                      <Setter Property="Foreground" Value="{DynamicResource AccentDeepBrush}" />
-                      <Setter Property="FontWeight" Value="Bold" />
-                    </DataTrigger>
-                  </Style.Triggers>
-                </Style>
-              </DataGridTextColumn.ElementStyle>
-            </DataGridTextColumn>
-            <DataGridTextColumn
-              Width="300"
-              Binding="{Binding CorrectionReason}"
-              Header="修正原因">
-              <DataGridTextColumn.ElementStyle>
-                <Style TargetType="TextBlock">
-                  <Setter Property="TextWrapping" Value="Wrap" />
-                </Style>
-              </DataGridTextColumn.ElementStyle>
-            </DataGridTextColumn>
-          </DataGrid.Columns>
-        </DataGrid>
-      </DockPanel>
+        <ItemsControl Margin="14,0,14,12" ItemsSource="{Binding CalendarMonths}">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <WrapPanel />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <StackPanel Margin="0,0,16,10">
+                <TextBlock
+                  Margin="2,0,0,6"
+                  FontSize="12"
+                  FontWeight="SemiBold"
+                  Foreground="{DynamicResource SubInkBrush}"
+                  Text="{Binding Title}" />
+                <ItemsControl ItemsSource="{Binding Weeks}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <ItemsControl ItemsSource="{Binding Days}">
+                        <ItemsControl.ItemsPanel>
+                          <ItemsPanelTemplate>
+                            <StackPanel Orientation="Horizontal" />
+                          </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate>
+                            <Border
+                              Width="20"
+                              Height="20"
+                              Margin="2"
+                              Background="{Binding Background}"
+                              CornerRadius="4"
+                              ToolTipService.IsEnabled="{Binding HasUsage}">
+                              <Border.ToolTip>
+                                <ToolTip
+                                  Padding="10,7"
+                                  Background="{DynamicResource CardBrush}"
+                                  BorderBrush="{DynamicResource CardBorderBrush}"
+                                  BorderThickness="1"
+                                  HasDropShadow="False">
+                                  <StackPanel>
+                                    <TextBlock
+                                      FontSize="12.5"
+                                      FontWeight="SemiBold"
+                                      Foreground="{DynamicResource InkBrush}"
+                                      Text="{Binding ToolTipDate}" />
+                                    <TextBlock
+                                      Margin="0,4,0,0"
+                                      FontSize="12.5"
+                                      Foreground="{DynamicResource InkBrush}"
+                                      Text="{Binding ToolTipDuration}" />
+                                    <TextBlock
+                                      Margin="0,2,0,0"
+                                      FontSize="11.5"
+                                      Foreground="{DynamicResource MutedBrush}"
+                                      Text="{Binding ToolTipCorrected}">
+                                      <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                          <Style.Triggers>
+                                            <DataTrigger Binding="{Binding ToolTipCorrected}" Value="">
+                                              <Setter Property="Visibility" Value="Collapsed" />
+                                            </DataTrigger>
+                                          </Style.Triggers>
+                                        </Style>
+                                      </TextBlock.Style>
+                                    </TextBlock>
+                                  </StackPanel>
+                                </ToolTip>
+                              </Border.ToolTip>
+                              <TextBlock
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center"
+                                FontSize="9"
+                                Foreground="{Binding Foreground}"
+                                Text="{Binding DayText}" />
+                            </Border>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
     </Border>
 
     <!--  会话事件  -->

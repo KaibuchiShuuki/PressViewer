@@ -199,12 +199,49 @@
             Foreground="{DynamicResource SubInkBrush}"
             Text="{Binding CompactionStatus}"
             TextWrapping="Wrap" />
+          <TextBlock
+            Margin="0,0,0,8"
+            FontSize="12.5"
+            LineHeight="19"
+            Foreground="{DynamicResource InkBrush}"
+            Text="{Binding CompactionEstimateText}"
+            TextWrapping="Wrap" />
+          <TextBlock
+            Margin="0,0,0,10"
+            FontSize="12.5"
+            LineHeight="19"
+            Foreground="{DynamicResource SubInkBrush}"
+            Text="{Binding CompactionStatus}"
+            TextWrapping="Wrap" />
           <Button
             HorizontalAlignment="Left"
             MinWidth="130"
             Command="{Binding CompactHistoryCommand}"
             Content="压缩今天之前的数据"
             IsEnabled="{Binding IsCompacting, Converter={StaticResource InverseBool}}" />
+
+          <Separator Margin="0,18,0,14" />
+
+          <Grid>
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="220" />
+            </Grid.ColumnDefinitions>
+            <StackPanel>
+              <TextBlock Style="{StaticResource SettingLabel}" Text="会话事件保留" />
+              <TextBlock Style="{StaticResource SettingHint}" Text="超过保留期的开关机事件会在下次打开「电脑使用统计」时自动删除。" />
+            </StackPanel>
+            <ComboBox
+              Grid.Column="1"
+              VerticalAlignment="Top"
+              SelectedIndex="{Binding SessionEventRetentionIndex, Mode=TwoWay}">
+              <ComboBoxItem Content="7 天" />
+              <ComboBoxItem Content="14 天" />
+              <ComboBoxItem Content="30 天" />
+              <ComboBoxItem Content="90 天" />
+              <ComboBoxItem Content="永久保留" />
+            </ComboBox>
+          </Grid>
 
           <TextBlock
             Margin="0,16,0,0"
