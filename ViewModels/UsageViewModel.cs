@@ -363,10 +363,11 @@ public partial class UsageViewModel : ViewModelBase
     private UsageDayCell BuildCell(DateTime date)
     {
         bool has = _usageByDay.TryGetValue(date, out var usage);
+        bool showTip = has && usage.Seconds > 0;
 
         Brush background;
         Brush foreground;
-        if (!has || usage.Seconds <= 0)
+        if (!showTip)
         {
             // 没用过的日子不参与渐变，只留一个空格子
             background = Frozen(ThemeService.HeatIdle);
@@ -376,22 +377,25 @@ public partial class UsageViewModel : ViewModelBase
         {
             // 0~24 小时线性映射，不用相对刻度：满格就是当天真的用满一天
             double t = Math.Clamp(usage.Seconds / 86400.0, 0.03, 1.0);
-            var (bg, fg) = ThemeService.HeatFromT(t);
+            var (bg, _) = ThemeService.HeatFromT(t);
+            // 深色主题的色标起点本身是浅色，直接铺在暗底上会亮成白块；先压回底色再随热度抬亮
+            if (ThemeService.IsDark)
+                bg = ThemeService.Blend(ThemeService.HeatIdle, bg, 0.18 + 0.82 * t);
             background = Frozen(bg);
-            foreground = Frozen(fg);
+            foreground = Frozen(ThemeService.HeatText(bg));
         }
 
         return new UsageDayCell
         {
             Date = date,
             DayText = date.Day.ToString(CultureInfo.InvariantCulture),
-            HasUsage = has,
+            HasUsage = showTip,
             Background = background,
             Foreground = foreground,
             ToolTipDate = date.ToString("M月d日 dddd", CultureInfo.GetCultureInfo("zh-CN")),
-            ToolTipDuration = has ? $"使用时长  {FormatSeconds(usage.Seconds)}" : string.Empty,
+            ToolTipDuration = showTip ? $"使用时长  {FormatSeconds(usage.Seconds)}" : string.Empty,
             ToolTipCorrected =
-                has && usage.Corrected is long corrected
+                showTip && usage.Corrected is long corrected
                     ? $"修正时长  {FormatSeconds(corrected)}"
                     : string.Empty,
         };
