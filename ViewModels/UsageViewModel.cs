@@ -78,9 +78,7 @@ public partial class UsageViewModel : ViewModelBase
     private bool _syncingCalendar;
     private static DateTime ThisMonthStart => new(DateTime.Today.Year, DateTime.Today.Month, 1);
 
-    private SessionEvent? _activeSessionStartEvent;
-    private DateTime? _activeSessionStartTime;
-    private long _todayCorrectedSeconds; // 根据事件时间戳计算的今日总秒数
+    private long _todayCorrectedSeconds; // 根据事件时间戳计算的今日总秒数（仅作兜底）
 
     private volatile bool _isRefreshing;
 
@@ -132,42 +130,25 @@ public partial class UsageViewModel : ViewModelBase
     {
         try
         {
-            // 从管道获取服务端缓存值（可能不准）
-            var pipeSeconds = await GetTodaySecondsFromPipeAsync();
+            // 今日时长以服务写入 DailyUsage 的屏幕活动秒数为准：
+            // 服务端按自然日累计、跨午夜已拆分，而事件时间戳只是「服务在跑」，会把挂机算进去。
+            var seconds = LoadTodaySecondsFromDb();
+            if (seconds <= 0)
+                seconds = await GetTodaySecondsFromPipeAsync();
+            if (seconds <= 0)
+                seconds = _todayCorrectedSeconds;
 
-            // 基于事件时间戳计算今日实际使用时长
-            var eventSeconds = _todayCorrectedSeconds;
-            if (_activeSessionStartTime.HasValue)
-            {
-                // 活跃段可能从昨天就开始了（通宵没关机会话不断），今日只该算零点之后的部分
-                var activeFrom = _activeSessionStartTime.Value;
-                var todayStart = DateTime.Today;
-                if (activeFrom < todayStart)
-                    activeFrom = todayStart;
-                eventSeconds += (long)(DateTime.Now - activeFrom).TotalSeconds;
-            }
-
-            // 如果管道值和事件计算值差距大于5秒，记录警告并优先使用事件计算值
-            // if (Math.Abs(pipeSeconds - eventSeconds) > 5)
-            // {
-            //     _logger.LogWarning(
-            //         "今日使用时长不一致：管道 {Pipe}s vs 事件计算 {Event}s，采用事件计算值",
-            //         pipeSeconds,
-            //         eventSeconds
-            //     );
-            // }
-
-            var ts = TimeSpan.FromSeconds(eventSeconds);
+            var ts = TimeSpan.FromSeconds(seconds);
             TodayUsageText =
                 ts.TotalDays >= 1
                     ? $"{(int)ts.TotalDays} 天 {ts.Hours:D2}:{ts.Minutes:D2}:{ts.Seconds:D2}"
                     : $"{(int)ts.TotalHours:D2}:{ts.Minutes:D2}:{ts.Seconds:D2}";
 
-            return eventSeconds;
+            return seconds;
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "管道获取今日秒数失败，回退到数据库");
+            _logger.LogWarning(ex, "读取今日使用时长失败，回退到数据库");
             try
             {
                 var dbSeconds = LoadTodaySecondsFromDb();
@@ -454,12 +435,17 @@ public partial class UsageViewModel : ViewModelBase
         }
         else
         {
-            // 0~24 小时线性映射，不用相对刻度：满格就是当天真的用满一天
-            double t = Math.Clamp(usage.Seconds / 172800.0, 0.02, 1.0);
+            // 实际使用大多落在 7~16 小时：按 18 小时封顶再做 gamma 拉伸，
+            // 让日常区间的深浅拉开，同时保留「用得越久越深」。
+            const double fullDayHours = 18.0;
+            double ratio = Math.Clamp(usage.Seconds / (fullDayHours * 3600.0), 0.0, 1.0);
+            double t = Math.Pow(ratio, 0.65);
+            if (usage.Seconds > 0)
+                t = Math.Max(t, 0.06);
             var (bg, _) = ThemeService.HeatFromT(t);
             // 深色主题的色标起点本身是浅色，直接铺在暗底上会亮成白块；先压回底色再随热度抬亮
             if (ThemeService.IsDark)
-                bg = ThemeService.Blend(ThemeService.HeatIdle, bg, 0.35 + 0.65 * Math.Sqrt(t));
+                bg = ThemeService.Blend(ThemeService.HeatIdle, bg, 0.30 + 0.70 * t);
             background = Frozen(bg);
             foreground = Frozen(ThemeService.HeatText(bg));
         }
@@ -490,8 +476,6 @@ public partial class UsageViewModel : ViewModelBase
     private async Task LoadSessionEventsAsync()
     {
         var events = new ObservableCollection<SessionEvent>();
-        SessionEvent? activeStart = null;
-        DateTime? activeStartTime = null;
         var dailyCorrectedSeconds = new Dictionary<string, long>();
 
         await Task.Run(() =>
@@ -616,14 +600,10 @@ public partial class UsageViewModel : ViewModelBase
 
                     // 注意：不再累加到 dailyCorrectedSeconds，活跃部分在 RefreshTodayAsync 中实时计算
                     segmentStartEvent.FormattedCumulativeUsage = FormatSeconds(activeSeconds);
-                    activeStart = segmentStartEvent;
-                    activeStartTime = segmentStartTime;
                 }
                 else
                 {
                     // _logger.LogInformation("没有未结束的活跃段");
-                    activeStart = null;
-                    activeStartTime = null;
                 }
 
                 // 计算相邻事件间隔
@@ -658,8 +638,6 @@ public partial class UsageViewModel : ViewModelBase
         });
 
         SessionEvents = events;
-        _activeSessionStartEvent = activeStart;
-        _activeSessionStartTime = activeStartTime;
         _todayCorrectedSeconds = dailyCorrectedSeconds.TryGetValue(
             DateTime.Now.ToString("yyyy-MM-dd"),
             out var todaySec
