@@ -39,7 +39,13 @@ public sealed class GamepadHookService : IGamepadHookService
     private bool _lastRightTrigger;
     private int _activeIndex = -1;
     private int _polling; // 防重入
+    private bool _padConnected;
     private readonly ILogger<GamepadHookService> _logger;
+
+    // 连接时 30Hz 足够（按键按下时长普遍 >33ms）；没插手柄时降到 1Hz 探测，
+    // 避免每秒 250 次 XInputGetState 空转吃 CPU。
+    private const int PollConnectedMs = 50;
+    private const int PollDisconnectedMs = 1000;
 
     public GamepadHookService(ILogger<GamepadHookService> logger) => _logger = logger;
 
@@ -56,7 +62,8 @@ public sealed class GamepadHookService : IGamepadHookService
         _lastLeftTrigger = false;
         _lastRightTrigger = false;
         _activeIndex = -1;
-        _timer = new Timer(_ => Poll(), null, 0, 16);
+        _padConnected = false;
+        _timer = new Timer(_ => Poll(), null, 0, PollConnectedMs);
         _logger.LogInformation("GamepadHookService: 手柄采集已启动");
     }
 
@@ -78,10 +85,12 @@ public sealed class GamepadHookService : IGamepadHookService
         try
         {
             // 只跟踪第一个已连接的手柄；断开后允许重新扫描
+            bool found = false;
             for (int i = 0; i < 4; i++)
             {
                 if (TryGetState(i, out var state))
                 {
+                    found = true;
                     if (_activeIndex != i)
                     {
                         _activeIndex = i;
@@ -92,14 +101,24 @@ public sealed class GamepadHookService : IGamepadHookService
                     }
 
                     Process(state.Gamepad);
-                    return;
+                    break;
                 }
             }
 
-            if (_activeIndex >= 0)
+            if (!found && _activeIndex >= 0)
             {
                 _logger.LogInformation("GamepadHookService: 手柄已断开");
                 _activeIndex = -1;
+            }
+
+            // 连接状态变化时切换轮询频率：插着 30Hz，拔掉 1Hz 探测
+            if (found != _padConnected)
+            {
+                _padConnected = found;
+                _timer?.Change(
+                    found ? PollConnectedMs : PollDisconnectedMs,
+                    found ? PollConnectedMs : PollDisconnectedMs
+                );
             }
         }
         finally

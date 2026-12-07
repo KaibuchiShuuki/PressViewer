@@ -1,15 +1,29 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Data;
 using System.IO;
+using System.Threading;
+using Timer = System.Threading.Timer;
 using Microsoft.Data.Sqlite;
 using PressViewer.Models;
 using PressViewer.Services.Interfaces;
 
 namespace PressViewer.Services;
 
-public class ClickDatabaseService : IClickDatabaseService
+/// <summary>
+/// 点击明细存储。写入走「入队 + 后台批量提交」：钩子回调只做一次 TryWrite，
+/// 不再在 UI 线程里开连接、写盘，避免低级鼠标钩子阻塞系统输入。
+/// </summary>
+public class ClickDatabaseService : IClickDatabaseService, IDisposable
 {
     private static readonly string ConnectionString = InitializeConnectionString();
+
+    private readonly ConcurrentQueue<MouseClickRecord> _pending = new();
+    private readonly object _writeLock = new();
+    private SqliteConnection? _writeConnection;
+    private Timer? _flushTimer;
+    private volatile bool _disposed;
 
     private static string InitializeConnectionString()
     {
@@ -54,17 +68,82 @@ public class ClickDatabaseService : IClickDatabaseService
             CREATE INDEX IF NOT EXISTS IX_ClickRecords_Time ON ClickRecords(ClickTime);
         ";
         command.ExecuteNonQuery();
+
+        _flushTimer = new Timer(_ => FlushPending(), null, 500, 500);
+    }
+
+    /// <summary>钩子线程调用：只入队，不碰磁盘。</summary>
+    public void EnqueueClick(MouseClickRecord record)
+    {
+        if (_disposed)
+            return;
+        _pending.Enqueue(record);
     }
 
     public void SaveClick(MouseClickRecord record)
     {
-        using var connection = new SqliteConnection(ConnectionString);
-        connection.Open();
-        var command = connection.CreateCommand();
-        command.CommandText = "INSERT INTO ClickRecords (Button, ClickTime) VALUES (@b, @t)";
-        command.Parameters.AddWithValue("@b", record.Button);
-        command.Parameters.AddWithValue("@t", record.ClickTime.ToString("o")); // ISO 8601
-        command.ExecuteNonQuery();
+        EnqueueClick(record);
+    }
+
+    /// <summary>把队列里的记录一批写完（常驻连接 + 单事务 + WAL）。</summary>
+    private void FlushPending()
+    {
+        if (_pending.IsEmpty)
+            return;
+
+        var batch = new List<MouseClickRecord>(128);
+        while (batch.Count < 2048 && _pending.TryDequeue(out var record))
+            batch.Add(record);
+
+        if (batch.Count == 0)
+            return;
+
+        lock (_writeLock)
+        {
+            try
+            {
+                var connection = EnsureWriteConnection();
+                using var tx = connection.BeginTransaction();
+                using var cmd = connection.CreateCommand();
+                cmd.Transaction = tx;
+                cmd.CommandText = "INSERT INTO ClickRecords (Button, ClickTime) VALUES (@b, @t)";
+                var buttonParam = cmd.Parameters.Add("@b", SqliteType.Text);
+                var timeParam = cmd.Parameters.Add("@t", SqliteType.Text);
+
+                foreach (var record in batch)
+                {
+                    buttonParam.Value = record.Button;
+                    timeParam.Value = record.ClickTime.ToString("o");
+                    cmd.ExecuteNonQuery();
+                }
+
+                tx.Commit();
+            }
+            catch
+            {
+                _writeConnection?.Dispose();
+                _writeConnection = null;
+            }
+        }
+    }
+
+    private SqliteConnection EnsureWriteConnection()
+    {
+        if (_writeConnection == null)
+        {
+            _writeConnection = new SqliteConnection(ConnectionString);
+            _writeConnection.Open();
+            using var pragma = _writeConnection.CreateCommand();
+            pragma.CommandText =
+                "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=3000;";
+            pragma.ExecuteNonQuery();
+        }
+        else if (_writeConnection.State != ConnectionState.Open)
+        {
+            _writeConnection.Open();
+        }
+
+        return _writeConnection;
     }
 
     /// <summary>某一天的按键次数（明细 + 按天汇总）。</summary>
@@ -75,6 +154,7 @@ public class ClickDatabaseService : IClickDatabaseService
 
     public Dictionary<string, int> GetClickCounts(DateTime from, DateTime toExclusive)
     {
+        FlushPending();
         var counts = NewCounts();
 
         using var connection = new SqliteConnection(ConnectionString);
@@ -128,6 +208,7 @@ public class ClickDatabaseService : IClickDatabaseService
 
     public Dictionary<string, int> GetClickCounts()
     {
+        FlushPending();
         var counts = NewCounts();
         using var connection = new SqliteConnection(ConnectionString);
         connection.Open();
@@ -217,6 +298,21 @@ public class ClickDatabaseService : IClickDatabaseService
             string button = reader.GetString(0);
             int value = (int)reader.GetInt64(1);
             counts[button] = counts.TryGetValue(button, out int old) ? old + value : value;
+        }
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+            return;
+        _disposed = true;
+        _flushTimer?.Dispose();
+        _flushTimer = null;
+        FlushPending();
+        lock (_writeLock)
+        {
+            _writeConnection?.Dispose();
+            _writeConnection = null;
         }
     }
 }

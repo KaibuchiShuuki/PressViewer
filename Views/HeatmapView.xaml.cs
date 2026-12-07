@@ -11,6 +11,15 @@ public partial class HeatmapView : UserControl
     public HeatmapView()
     {
         InitializeComponent();
+        IsVisibleChanged += OnVisibleChanged;
+    }
+
+    private void OnVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (DataContext is HeatmapViewModel vm)
+        {
+            vm.SetActive(e.NewValue is true);
+        }
     }
 
     private void OnApplyCustomRange(object sender, RoutedEventArgs e) =>

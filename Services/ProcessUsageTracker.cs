@@ -77,6 +77,7 @@ public sealed class ProcessUsageTracker : IDisposable
     private ManagementEventWatcher? _startWatcher;
     private ManagementEventWatcher? _stopWatcher;
     private Timer? _titleRefreshTimer;
+    private int _refreshTick;
     private CancellationTokenSource? _cts;
 
     private static readonly string SelfProcessName = NormalizeProcessName(
@@ -696,7 +697,9 @@ public sealed class ProcessUsageTracker : IDisposable
     // ==================== 定时刷新与累计 ====================
     private void RefreshAndAccumulate()
     {
-        RefreshWindowTitles(); // 包含窗口标题更新 + 待确认进程检查
+        // 窗口标题变化慢，15 秒刷一次就够（每 3 个 tick）
+        if (++_refreshTick % 3 == 0)
+            RefreshWindowTitles();
         AccumulateRunningSessions(); // 更新累计时长
     }
 
@@ -706,6 +709,7 @@ public sealed class ProcessUsageTracker : IDisposable
         // 人不在电脑前时不计入软件使用时长；但时间戳要推到现在，
         // 否则回来那一刻会把整段离开的时间一次性补进累计值。
         var idle = UserIdleSeconds() >= IdleThresholdSeconds;
+        List<(long Id, double Seconds, DateTime Time)>? updates = null;
         foreach (var kvp in _appSessions)
         {
             var state = kvp.Value;
@@ -721,32 +725,50 @@ public sealed class ProcessUsageTracker : IDisposable
             {
                 state.AccumulatedSeconds += delta;
                 state.LastUpdateTime = now;
-                _ = UpdateAccumulatedTimeAsync(state.SessionId, state.AccumulatedSeconds, now);
+                (updates ??= new()).Add((state.SessionId, state.AccumulatedSeconds, now));
             }
         }
+
+        if (updates is { Count: > 0 })
+            _ = UpdateAccumulatedTimesAsync(updates);
     }
 
-    private async Task UpdateAccumulatedTimeAsync(
-        long sessionId,
-        double accumulatedSeconds,
-        DateTime updateTime
+    /// <summary>一次连接、一个事务写完所有活跃会话，避免每个会话各付一次 fsync。</summary>
+    private async Task UpdateAccumulatedTimesAsync(
+        List<(long Id, double Seconds, DateTime Time)> updates
     )
     {
         try
         {
             using var conn = new SqliteConnection($"Data Source={_dbPath}");
             await conn.OpenAsync();
+            using (var pragma = conn.CreateCommand())
+            {
+                pragma.CommandText = "PRAGMA synchronous=NORMAL;";
+                await pragma.ExecuteNonQueryAsync();
+            }
+
+            using var tx = conn.BeginTransaction();
             using var cmd = conn.CreateCommand();
+            cmd.Transaction = tx;
             cmd.CommandText =
                 "UPDATE ProcessSession SET AccumulatedSeconds = @sec, LastUpdateTime = @time WHERE Id = @id";
-            cmd.Parameters.AddWithValue("@sec", accumulatedSeconds);
-            cmd.Parameters.AddWithValue("@time", updateTime.ToString("yyyy-MM-dd HH:mm:ss.fff"));
-            cmd.Parameters.AddWithValue("@id", sessionId);
-            await cmd.ExecuteNonQueryAsync();
+            var pSec = cmd.Parameters.Add("@sec", SqliteType.Real);
+            var pTime = cmd.Parameters.Add("@time", SqliteType.Text);
+            var pId = cmd.Parameters.Add("@id", SqliteType.Integer);
+            foreach (var (id, seconds, time) in updates)
+            {
+                pSec.Value = seconds;
+                pTime.Value = time.ToString("yyyy-MM-dd HH:mm:ss.fff");
+                pId.Value = id;
+                await cmd.ExecuteNonQueryAsync();
+            }
+
+            await tx.CommitAsync();
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "更新累计时长失败 SessionId={Id}", sessionId);
+            _logger.LogWarning(ex, "批量更新累计时长失败");
         }
     }
 

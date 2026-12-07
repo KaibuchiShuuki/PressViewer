@@ -26,7 +26,7 @@ public partial class AppUsageViewModel : ViewModelBase
 
     private volatile bool _isRefreshing;
 
-    private const int RefreshIntervalSeconds = 2;
+    private const int RefreshIntervalSeconds = 5;
 
     public AppUsageViewModel(ILogger<AppUsageViewModel> logger)
     {

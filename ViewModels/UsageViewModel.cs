@@ -101,7 +101,10 @@ public partial class UsageViewModel : ViewModelBase
             _isRefreshing = true;
             try
             {
+                // 今日时长首页也要用，任何页面都刷新；历史与日历只在统计页可见时才重建
                 await RefreshTodayAsync();
+                if (!_isActive)
+                    return;
                 await LoadHistoryAsync();
                 await LoadSessionEventsAsync();
             }
@@ -119,6 +122,24 @@ public partial class UsageViewModel : ViewModelBase
         _selectedMonth = today.Month;
         _refreshTimer.Start();
         _ = RefreshAllAsync();
+    }
+
+    /// <summary>统计页是否可见；不可见时只刷新今日时长，跳过历史与日历重建。</summary>
+    private bool _isActive;
+
+    /// <summary>统计页可见性变化；首次进入时补一次全量加载。</summary>
+    public void SetActive(bool active)
+    {
+        if (_isActive == active)
+        {
+            return;
+        }
+
+        _isActive = active;
+        if (active)
+        {
+            _ = RefreshAllAsync();
+        }
     }
 
     private async Task RefreshAllAsync()

@@ -70,6 +70,12 @@ public partial class ClickCounterViewModel : ViewModelBase
         _dbService = dbService;
         _configService = configService;
 
+        _uiTimer = new System.Windows.Threading.DispatcherTimer
+        {
+            Interval = TimeSpan.FromMilliseconds(150),
+        };
+        _uiTimer.Tick += (_, _) => ApplyPendingClicks();
+
         // 加载历史总计
         var counts = _dbService.GetClickCounts();
         LeftClickCount = counts["Left"];
@@ -119,6 +125,10 @@ public partial class ClickCounterViewModel : ViewModelBase
 
     private DateTime _lastRefreshDate = DateTime.Today;
 
+    // 钩子线程累积增量，由 150ms 的节流器一次性刷进属性，避免每次点击都动 UI。
+    private readonly Dictionary<string, int> _pendingClicks = new();
+    private readonly System.Windows.Threading.DispatcherTimer _uiTimer;
+
     private void OnDayRolled(object? sender, EventArgs e)
     {
         _lastRefreshDate = DateTime.Today;
@@ -133,60 +143,56 @@ public partial class ClickCounterViewModel : ViewModelBase
         if (!IsRecording)
             return;
 
-        switch (button)
-        {
-            case "Left":
-                LeftClickCount++;
-                break;
-            case "Middle":
-                MiddleClickCount++;
-                break;
-            case "Right":
-                RightClickCount++;
-                break;
-        }
-
-        _dbService.SaveClick(new MouseClickRecord { Button = button, ClickTime = DateTime.Now });
+        // 钩子回调里只入队，写盘交给后台批量完成，避免阻塞系统输入。
+        _dbService.EnqueueClick(new MouseClickRecord { Button = button, ClickTime = DateTime.Now });
 
         if (DateTime.Today != _lastRefreshDate)
         {
-            RefreshDailyCounts();
+            ApplyPendingClicks();
             _lastRefreshDate = DateTime.Today;
+            RefreshDailyCounts();
         }
-        else
+
+        _pendingClicks[button] = _pendingClicks.TryGetValue(button, out int pending) ? pending + 1 : 1;
+        if (!_uiTimer.IsEnabled)
+            _uiTimer.Start();
+    }
+
+    /// <summary>把 150ms 内累积的点击一次性写进属性，并只通知一次聚合属性。</summary>
+    private void ApplyPendingClicks()
+    {
+        _uiTimer.Stop();
+        if (_pendingClicks.Count == 0)
+            return;
+
+        bool todaySelected = SelectedDate.Date == DateTime.Today;
+        foreach (var kv in _pendingClicks)
         {
-            switch (button)
+            int delta = kv.Value;
+            switch (kv.Key)
             {
                 case "Left":
-                    LeftClickToday++;
+                    LeftClickCount += delta;
+                    LeftClickToday += delta;
+                    if (todaySelected)
+                        SelectedDateLeftCount += delta;
                     break;
                 case "Middle":
-                    MiddleClickToday++;
+                    MiddleClickCount += delta;
+                    MiddleClickToday += delta;
+                    if (todaySelected)
+                        SelectedDateMiddleCount += delta;
                     break;
                 case "Right":
-                    RightClickToday++;
+                    RightClickCount += delta;
+                    RightClickToday += delta;
+                    if (todaySelected)
+                        SelectedDateRightCount += delta;
                     break;
             }
-
-            // 鼠标页「查看历史」正停在今天时，底部三个数字也要跟着实时走
-            if (SelectedDate.Date == DateTime.Today)
-            {
-                switch (button)
-                {
-                    case "Left":
-                        SelectedDateLeftCount++;
-                        break;
-                    case "Middle":
-                        SelectedDateMiddleCount++;
-                        break;
-                    case "Right":
-                        SelectedDateRightCount++;
-                        break;
-                }
-            }
         }
+        _pendingClicks.Clear();
 
-        // 通知聚合属性更新
         OnPropertyChanged(nameof(MouseTodayClicks));
         OnPropertyChanged(nameof(MouseTotalClicks));
     }

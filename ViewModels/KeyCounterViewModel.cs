@@ -15,6 +15,10 @@ public partial class KeyCounterViewModel : ViewModelBase
     private readonly IConfigurationService _configService;
     private DateTime _currentDate = DateTime.Today;
 
+    // 钩子线程累积增量，由 150ms 的节流器一次性刷进集合，避免每个按键都动 UI。
+    private readonly Dictionary<string, int> _pendingKeys = new();
+    private readonly System.Windows.Threading.DispatcherTimer _uiTimer;
+
     // 总计
     public ObservableCollection<KeyCountItem> KeyCounts { get; } = new();
 
@@ -71,6 +75,12 @@ public partial class KeyCounterViewModel : ViewModelBase
         _dbService = dbService;
         _configService = configService;
 
+        _uiTimer = new System.Windows.Threading.DispatcherTimer
+        {
+            Interval = TimeSpan.FromMilliseconds(150),
+        };
+        _uiTimer.Tick += (_, _) => ApplyPendingKeys();
+
         _hookService.KeyPressed += OnKeyPressed;
         DayRollover.Rolled += OnDayRolled;
 
@@ -92,34 +102,50 @@ public partial class KeyCounterViewModel : ViewModelBase
 
     private void OnKeyPressed(string key)
     {
-        var record = new Models.KeyPressRecord { Key = key, PressTime = DateTime.Now };
+        // 钩子回调里只入队，写盘交给后台批量完成，避免阻塞系统输入。
+        _dbService.EnqueueKeyPress(new Models.KeyPressRecord { Key = key, PressTime = DateTime.Now });
 
-        // 持久化到数据库
-        _dbService.SaveKeyPress(record);
-
-        // 检测是否跨天
         DateTime today = DateTime.Today;
         if (today > _currentDate)
         {
             _currentDate = today;
-            // 重新加载所有时间段数据
             LoadAllCounts();
+            return;
         }
-        else
-        {
-            // 未跨天，增量更新内存集合
-            WpfApplication.Current.Dispatcher.InvokeAsync(() =>
-            {
-                // 更新总计
-                UpdateCollection(KeyCounts, key);
-                // 更新今天
-                UpdateCollection(TodayKeyCounts, key);
 
-                // 集合变化后通知聚合属性
-                OnPropertyChanged(nameof(KeyTodayPresses));
-                OnPropertyChanged(nameof(KeyTotalPresses));
-            });
+        _pendingKeys[key] = _pendingKeys.TryGetValue(key, out int pending) ? pending + 1 : 1;
+        if (!_uiTimer.IsEnabled)
+            _uiTimer.Start();
+    }
+
+    /// <summary>把 150ms 内累积的按键一次性写进集合，并只通知一次聚合属性。</summary>
+    private void ApplyPendingKeys()
+    {
+        _uiTimer.Stop();
+        if (_pendingKeys.Count == 0)
+            return;
+
+        bool todaySelected = SelectedDate?.Date == DateTime.Today;
+        foreach (var kv in _pendingKeys)
+        {
+            AddTo(KeyCounts, kv.Key, kv.Value);
+            AddTo(TodayKeyCounts, kv.Key, kv.Value);
+            if (todaySelected)
+                AddTo(SelectedDateKeyCounts, kv.Key, kv.Value);
         }
+        _pendingKeys.Clear();
+
+        OnPropertyChanged(nameof(KeyTodayPresses));
+        OnPropertyChanged(nameof(KeyTotalPresses));
+    }
+
+    private static void AddTo(ObservableCollection<KeyCountItem> collection, string key, int delta)
+    {
+        var item = collection.FirstOrDefault(x => x.Key == key);
+        if (item != null)
+            item.Count += delta;
+        else
+            collection.Add(new KeyCountItem { Key = key, Count = delta });
     }
 
     private void OnDayRolled(object? sender, EventArgs e)

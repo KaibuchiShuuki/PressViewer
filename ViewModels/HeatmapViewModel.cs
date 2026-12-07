@@ -41,6 +41,10 @@ public partial class HeatmapViewModel : ViewModelBase
     private (DateTime from, DateTime to) _loadedRange;
     private bool _rangeLoaded;
 
+    /// <summary>页面是否正在显示；不可见时只记录脏标记，回到页面再重建。</summary>
+    private bool _isActive = true;
+    private bool _dirty;
+
     /// <summary>0 总计 / 1 今日 / 2 昨天 / 3 前天 / 4 近七天 / 5 近三十天 / 6 自定义。</summary>
     [ObservableProperty]
     private int _modeIndex;
@@ -157,6 +161,12 @@ public partial class HeatmapViewModel : ViewModelBase
                     or nameof(GamepadCounterViewModel.GamepadTodayPresses)
         )
         {
+            if (!_isActive)
+            {
+                _dirty = true;
+                return;
+            }
+
             UpdateGamepad();
         }
     }
@@ -174,6 +184,12 @@ public partial class HeatmapViewModel : ViewModelBase
                     or nameof(ClickCounterViewModel.RightClickToday)
         )
         {
+            if (!_isActive)
+            {
+                _dirty = true;
+                return;
+            }
+
             UpdateMouse();
         }
     }
@@ -223,6 +239,22 @@ public partial class HeatmapViewModel : ViewModelBase
         UpdateMouse();
         UpdateGamepad();
         OnPropertyChanged(nameof(GamepadTotalText));
+        _dirty = false;
+    }
+
+    /// <summary>视图可见性变化时调用；回到页面时补一次被跳过的刷新。</summary>
+    public void SetActive(bool active)
+    {
+        if (_isActive == active)
+        {
+            return;
+        }
+
+        _isActive = active;
+        if (active && _dirty)
+        {
+            Refresh();
+        }
     }
 
     private void UpdateGamepad()
