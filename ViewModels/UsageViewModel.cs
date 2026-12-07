@@ -443,9 +443,16 @@ public partial class UsageViewModel : ViewModelBase
             if (usage.Seconds > 0)
                 t = Math.Max(t, 0.06);
             var (bg, _) = ThemeService.HeatFromT(t);
-            // 深色主题的色标起点本身是浅色，直接铺在暗底上会亮成白块；先压回底色再随热度抬亮
             if (ThemeService.IsDark)
-                bg = ThemeService.Blend(ThemeService.HeatIdle, bg, 0.30 + 0.70 * t);
+            {
+                // 浅色系色标（起点接近白）在暗底上直接铺会糊成白块：向卡片底色靠，越低热越淡。
+                // 饱和色标（七彩虹光的红/蓝等）不能这样混，混进灰底会变成发脏的暗红，
+                // 改用按热度缩放亮度，保住色相。
+                if (Luminance(bg) > 0.66)
+                    bg = ThemeService.Blend(ThemeService.HeatIdle, bg, 0.30 + 0.70 * t);
+                else
+                    bg = Scale(bg, 0.78 + 0.22 * t);
+            }
             background = Frozen(bg);
             foreground = Frozen(ThemeService.HeatText(bg));
         }
@@ -472,6 +479,15 @@ public partial class UsageViewModel : ViewModelBase
         brush.Freeze();
         return brush;
     }
+
+    private static double Luminance(System.Windows.Media.Color c) =>
+        (0.299 * c.R + 0.587 * c.G + 0.114 * c.B) / 255.0;
+
+    private static System.Windows.Media.Color Scale(System.Windows.Media.Color c, double factor) =>
+        System.Windows.Media.Color.FromRgb(
+            (byte)Math.Clamp(c.R * factor, 0, 255),
+            (byte)Math.Clamp(c.G * factor, 0, 255),
+            (byte)Math.Clamp(c.B * factor, 0, 255));
 
     private async Task LoadSessionEventsAsync()
     {

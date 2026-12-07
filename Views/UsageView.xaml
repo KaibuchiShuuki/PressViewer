@@ -50,7 +50,9 @@
       <TextBlock
         FontSize="12"
         Foreground="{DynamicResource SubInkBrush}"
-        Text="本页使用时长来自后台 UsageTracker 服务。服务按「会话整段记在会话开始的那一天」写入数据库；跨午夜的会话会被修正拆分到实际所属日期。今日时长取服务端按自然日累计的屏幕活动时间。日历按 0–18 小时映射深浅（18 小时以上统一最深），鼠标悬停可以看到当天时长与修正时长。"
+        LineHeight="17"
+        LineStackingStrategy="BlockLineHeight"
+        Text="数据来自后台 UsageTracker，按自然日累计屏幕活动时间；跨午夜会话已拆到实际日期。日历深浅按 0–18 小时映射，悬停查看当天与修正时长。"
         TextWrapping="Wrap" />
     </Border>
 
