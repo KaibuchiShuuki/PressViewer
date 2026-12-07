@@ -67,7 +67,10 @@
         <ColumnDefinition Width="*" />
       </Grid.ColumnDefinitions>
 
-      <Border Padding="0" Style="{StaticResource Card}">
+      <Border
+        MinWidth="430"
+        Padding="0"
+        Style="{StaticResource Card}">
         <StackPanel>
         <Grid Margin="18,14,18,8">
           <Grid.ColumnDefinitions>
@@ -126,7 +129,7 @@
 
         <StackPanel
           Margin="18,0,18,2"
-          HorizontalAlignment="Left"
+          HorizontalAlignment="Center"
           Orientation="Horizontal">
           <TextBlock Width="44" TextAlignment="Center" FontSize="11" Foreground="{DynamicResource MutedBrush}" Text="一" />
           <TextBlock Width="44" TextAlignment="Center" FontSize="11" Foreground="{DynamicResource MutedBrush}" Text="二" />
@@ -139,7 +142,7 @@
 
         <ItemsControl
           Margin="18,0,18,16"
-          HorizontalAlignment="Left"
+          HorizontalAlignment="Center"
           ItemsSource="{Binding CalendarMonth.Weeks}">
           <ItemsControl.ItemTemplate>
             <DataTemplate>

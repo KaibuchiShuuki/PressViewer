@@ -232,36 +232,6 @@
               HorizontalAlignment="Right"
               VerticalAlignment="Center"
               Orientation="Horizontal">
-              <Border
-                Margin="0,0,8,0"
-                Padding="10,6"
-                Background="{DynamicResource AccentSoftBrush}"
-                CornerRadius="8">
-                <TextBlock
-                  FontSize="12"
-                  Foreground="{DynamicResource AccentDeepBrush}"
-                  Text="{Binding MouseLeftTotal, Converter={StaticResource Thousands}, StringFormat='左键 {0}'}" />
-              </Border>
-              <Border
-                Margin="0,0,8,0"
-                Padding="10,6"
-                Background="{DynamicResource AccentSoftBrush}"
-                CornerRadius="8">
-                <TextBlock
-                  FontSize="12"
-                  Foreground="{DynamicResource AccentDeepBrush}"
-                  Text="{Binding MouseMiddleTotal, Converter={StaticResource Thousands}, StringFormat='中键 {0}'}" />
-              </Border>
-              <Border
-                Margin="0,0,14,0"
-                Padding="10,6"
-                Background="{DynamicResource AccentSoftBrush}"
-                CornerRadius="8">
-                <TextBlock
-                  FontSize="12"
-                  Foreground="{DynamicResource AccentDeepBrush}"
-                  Text="{Binding MouseRightTotal, Converter={StaticResource Thousands}, StringFormat='右键 {0}'}" />
-              </Border>
               <Button
                 VerticalAlignment="Center"
                 Command="{Binding DataContext.NavigateCommand, RelativeSource={RelativeSource AncestorType=Window}}"

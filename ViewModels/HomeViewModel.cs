@@ -42,9 +42,6 @@ public partial class HomeViewModel : ViewModelBase
     public System.Windows.Media.Brush MouseRecordingColor => _clickCounter.MouseRecordingColor;
     public int MouseTodayClicks => _clickCounter.MouseTodayClicks;
     public int MouseTotalClicks => _clickCounter.MouseTotalClicks;
-    public int MouseLeftTotal => _clickCounter.LeftClickCount;
-    public int MouseMiddleTotal => _clickCounter.MiddleClickCount;
-    public int MouseRightTotal => _clickCounter.RightClickCount;
 
     // ========== 键盘记录模块 ==========
     public string KeyRecordingStatus => _keyCounter.KeyRecordingStatus;
@@ -86,15 +83,6 @@ public partial class HomeViewModel : ViewModelBase
                 break;
             case nameof(ClickCounterViewModel.MouseTotalClicks):
                 OnPropertyChanged(nameof(MouseTotalClicks));
-                break;
-            case nameof(ClickCounterViewModel.LeftClickCount):
-                OnPropertyChanged(nameof(MouseLeftTotal));
-                break;
-            case nameof(ClickCounterViewModel.MiddleClickCount):
-                OnPropertyChanged(nameof(MouseMiddleTotal));
-                break;
-            case nameof(ClickCounterViewModel.RightClickCount):
-                OnPropertyChanged(nameof(MouseRightTotal));
                 break;
         }
     }
