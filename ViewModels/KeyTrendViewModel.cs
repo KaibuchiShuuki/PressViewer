@@ -31,6 +31,9 @@ public sealed class TrendSeries
     /// <summary>每个桶的次数；null 表示这一格还没来到（比如今天的未来小时），不画。</summary>
     public required int?[] Values { get; init; }
 
+    /// <summary>同一组数据从范围起点累加到当前桶的次数，同样是单调递增。</summary>
+    public required int?[] Cumulative { get; init; }
+
     public required Color Color { get; init; }
 
     /// <summary>和这条线同色的画刷，左侧列表的色块与描边用它。</summary>
@@ -74,6 +77,16 @@ public partial class KeyTrendViewModel : ViewModelBase
 
     public IReadOnlyList<string> RangeOptions { get; } =
         new[] { "今天", "昨天", "近七天", "近三十天", "自定义…" };
+
+    /// <summary>折线的两种看法：每格新增次数，或从范围起点累加的次数。</summary>
+    public IReadOnlyList<string> ViewOptions { get; } = new[] { "分布", "累计" };
+
+    [ObservableProperty]
+    private int _viewIndex;
+
+    public bool IsCumulative => ViewIndex == 1;
+
+    partial void OnViewIndexChanged(int value) => OnPropertyChanged(nameof(IsCumulative));
 
     /// <summary>已选按键，顺序即配色顺序（第一条是主题色）。</summary>
     public ObservableCollection<KeyRef> SelectedKeys { get; } = new();
@@ -243,10 +256,15 @@ public partial class KeyTrendViewModel : ViewModelBase
             default:
                 if (StartDate is DateTime s && EndDate is DateTime e)
                 {
-                    bool single = s.Date == e.Date;
+                    int days = Math.Abs((e.Date - s.Date).Days) + 1;
                     return (
-                        single ? $"{s:yyyy-MM-dd}" : $"{s:yyyy-MM-dd} ~ {e:yyyy-MM-dd}",
-                        single ? "按小时 · 24 档" : "按天"
+                        days == 1 ? $"{s:yyyy-MM-dd}" : $"{s:yyyy-MM-dd} ~ {e:yyyy-MM-dd}",
+                        days switch
+                        {
+                            1 => "按小时 · 24 档",
+                            <= 3 => $"按小时 · {days * 24} 档",
+                            _ => "按天",
+                        }
                     );
                 }
                 return ("自定义范围", "按天");
@@ -269,8 +287,9 @@ public partial class KeyTrendViewModel : ViewModelBase
             default:
                 var s = (StartDate ?? today).Date;
                 var e = (EndDate ?? today).Date;
-                return s == e
-                    ? (s, s.AddDays(1), TrendBucket.Hour)
+                // 1~3 天不压成两三个点，按小时展开成 24 / 48 / 72 档
+                return Math.Abs((e - s).Days) <= 2
+                    ? (s, e.AddDays(1), TrendBucket.Hour)
                     : (s, e.AddDays(1), TrendBucket.Day);
         }
     }
@@ -283,10 +302,12 @@ public partial class KeyTrendViewModel : ViewModelBase
         var starts = new List<DateTime>();
         if (bucket == TrendBucket.Hour)
         {
+            // 跨天的小时档要带上日期，否则 0~23 会重复一整轮
+            bool multiDay = from.Date != to.AddTicks(-1).Date;
             for (var t = from; t < to; t = t.AddHours(1))
             {
                 starts.Add(t);
-                BucketLabels.Add(t.Hour.ToString("0"));
+                BucketLabels.Add(multiDay ? t.ToString("MM-dd HH") : t.Hour.ToString("0"));
             }
         }
         else
@@ -349,6 +370,8 @@ public partial class KeyTrendViewModel : ViewModelBase
                 : new Dictionary<DateTime, int>();
 
             var values = new int?[_pendingStarts.Count];
+            var cumulative = new int?[_pendingStarts.Count];
+            int running = 0;
             for (int b = 0; b < _pendingStarts.Count; b++)
             {
                 var start = _pendingStarts[b];
@@ -359,6 +382,11 @@ public partial class KeyTrendViewModel : ViewModelBase
                     && start > _pendingNow;
 
                 values[b] = future ? null : seriesData.GetValueOrDefault(start);
+                if (values[b].HasValue)
+                {
+                    running += values[b]!.Value;
+                    cumulative[b] = running;
+                }
             }
 
             Series.Add(
@@ -366,6 +394,7 @@ public partial class KeyTrendViewModel : ViewModelBase
                 {
                     Key = key,
                     Values = values,
+                    Cumulative = cumulative,
                     Color = color,
                     Brush = brush,
                 }

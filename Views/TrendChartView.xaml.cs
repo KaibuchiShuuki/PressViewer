@@ -72,6 +72,20 @@ public partial class TrendChartView : UserControl
         set => SetValue(IsHourlyProperty, value);
     }
 
+    /// <summary>true 时画从范围起点累加的次数，false 画每格新增。</summary>
+    public static readonly DependencyProperty IsCumulativeProperty = DependencyProperty.Register(
+        nameof(IsCumulative),
+        typeof(bool),
+        typeof(TrendChartView),
+        new PropertyMetadata(false, OnVisualChanged)
+    );
+
+    public bool IsCumulative
+    {
+        get => (bool)GetValue(IsCumulativeProperty);
+        set => SetValue(IsCumulativeProperty, value);
+    }
+
     /// <summary>空数据时的提示语。</summary>
     public static readonly DependencyProperty EmptyTextProperty = DependencyProperty.Register(
         nameof(EmptyText),
@@ -215,7 +229,7 @@ public partial class TrendChartView : UserControl
         int peak = 0;
         foreach (var s in _series)
         {
-            foreach (var v in s.Values)
+            foreach (var v in PickValues(s))
             {
                 if (v.HasValue && v.Value > peak)
                     peak = v.Value;
@@ -249,7 +263,9 @@ public partial class TrendChartView : UserControl
         // X 轴刻度
         if (count > 0)
         {
-            int stride = IsHourly ? 3 : Math.Max(1, (int)Math.Ceiling(count / 8.0));
+            int stride = IsHourly
+                ? (count <= 24 ? 3 : Math.Max(3, (int)Math.Ceiling(count / 36.0) * 3))
+                : Math.Max(1, (int)Math.Ceiling(count / 8.0));
             for (int i = 0; i < count; i += stride)
             {
                 var tb = new TextBlock
@@ -286,10 +302,11 @@ public partial class TrendChartView : UserControl
         {
             var series = _series[si];
             var brush = new SolidColorBrush(series.Color);
+            var picked = PickValues(series);
             var points = new List<Point>(count);
-            for (int i = 0; i < count && i < series.Values.Length; i++)
+            for (int i = 0; i < count && i < picked.Length; i++)
             {
-                var v = series.Values[i];
+                var v = picked[i];
                 if (!v.HasValue)
                 {
                     points.Add(new Point(double.NaN, double.NaN));
@@ -394,9 +411,10 @@ public partial class TrendChartView : UserControl
 
             foreach (var series in _series)
             {
-                if (_hoverIndex >= series.Values.Length)
+                var picked = PickValues(series);
+                if (_hoverIndex >= picked.Length)
                     continue;
-                var v = series.Values[_hoverIndex];
+                var v = picked[_hoverIndex];
                 var row = new StackPanel
                 {
                     Orientation = Orientation.Horizontal,
@@ -510,12 +528,20 @@ public partial class TrendChartView : UserControl
         Root.Children.Add(line);
     }
 
+    /// <summary>按当前看法取一条线的数据：累计还是每格新增。</summary>
+    private int?[] PickValues(TrendSeries series) =>
+        IsCumulative ? series.Cumulative : series.Values;
+
     /// <summary>把「13」变成「13:00-14:00」，浮窗里读起来更清楚。</summary>
     private static string HourRange(string label)
     {
-        if (!int.TryParse(label, out int hour) || hour < 0 || hour > 23)
+        // 跨天的小时档标签形如「11-30 13」，日期部分原样保留
+        int space = label.IndexOf(' ');
+        string day = space > 0 ? label[..(space + 1)] : string.Empty;
+        string hourText = space > 0 ? label[(space + 1)..] : label;
+        if (!int.TryParse(hourText, out int hour) || hour < 0 || hour > 23)
             return label;
-        return $"{hour:00}:00-{(hour + 1) % 24:00}:00";
+        return $"{day}{hour:00}:00-{(hour + 1) % 24:00}:00";
     }
 
     /// <summary>

@@ -119,7 +119,7 @@
                     Margin="12,0,0,0"
                     VerticalAlignment="Center"
                     Style="{StaticResource MutedText}"
-                    Text="同一天按小时分档，跨天按天统计" />
+                    Text="1~3 天按小时分档，更长的范围按天统计" />
             </StackPanel>
         </Border>
 
@@ -186,13 +186,23 @@
                 Padding="10,10,12,8"
                 Style="{StaticResource Card}">
                 <DockPanel>
-                    <TextBlock
+                    <DockPanel
                         Margin="6,0,0,4"
-                        DockPanel.Dock="Top"
-                        Style="{StaticResource MutedText}"
-                        Text="{Binding RangeLabel}" />
+                        DockPanel.Dock="Top">
+                        <TextBlock
+                            VerticalAlignment="Center"
+                            Style="{StaticResource MutedText}"
+                            Text="{Binding RangeLabel}" />
+                        <ComboBox
+                            Width="82"
+                            HorizontalAlignment="Right"
+                            VerticalAlignment="Center"
+                            ItemsSource="{Binding ViewOptions}"
+                            SelectedIndex="{Binding ViewIndex, Mode=TwoWay}" />
+                    </DockPanel>
                     <views:TrendChartView
                         EmptyText="未选择按键"
+                        IsCumulative="{Binding IsCumulative}"
                         IsHourly="{Binding IsHourly}"
                         Labels="{Binding BucketLabels}"
                         Series="{Binding Series}" />
