@@ -59,6 +59,9 @@ public partial class UsageViewModel : ViewModelBase
     private UsageMonthCalendar? _calendarMonth;
 
     [ObservableProperty]
+    private ObservableCollection<UsageBarItem> _monthlyBars = new();
+
+    [ObservableProperty]
     private string _monthTitle = string.Empty;
 
     [ObservableProperty]
@@ -377,8 +380,34 @@ public partial class UsageViewModel : ViewModelBase
         }
 
         CalendarMonth = BuildMonth(monthStart);
+        MonthlyBars = BuildBars(monthStart);
         MonthTitle = $"{monthStart.Year} 年 {monthStart.Month} 月";
         CanGoNextMonth = monthStart < ThisMonthStart;
+    }
+
+    /// <summary>当前月份的每日时长，供右侧柱状图使用。</summary>
+    private ObservableCollection<UsageBarItem> BuildBars(DateTime monthStart)
+    {
+        var bars = new ObservableCollection<UsageBarItem>();
+        int days = DateTime.DaysInMonth(monthStart.Year, monthStart.Month);
+        for (int d = 1; d <= days; d++)
+        {
+            var date = new DateTime(monthStart.Year, monthStart.Month, d);
+            _usageByDay.TryGetValue(date, out var usage);
+            long seconds = usage.Seconds;
+            bars.Add(
+                new UsageBarItem
+                {
+                    Day = d,
+                    Seconds = seconds,
+                    ToolTip = seconds > 0
+                        ? $"{date.Month} 月 {d} 日  {FormatSeconds(seconds)}"
+                        : $"{date.Month} 月 {d} 日  无记录",
+                }
+            );
+        }
+
+        return bars;
     }
 
     /// <summary>按已加载的记录刷新年份下拉，最早记录年到今年。</summary>

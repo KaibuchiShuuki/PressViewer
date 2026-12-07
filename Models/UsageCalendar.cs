@@ -42,3 +42,13 @@ public sealed class UsageMonthCalendar
 
     public ObservableCollection<UsageWeekRow> Weeks { get; } = new();
 }
+
+/// <summary>月内某一天的柱状图数据。</summary>
+public sealed class UsageBarItem
+{
+    public int Day { get; init; }
+
+    public long Seconds { get; init; }
+
+    public string ToolTip { get; init; } = string.Empty;
+}
