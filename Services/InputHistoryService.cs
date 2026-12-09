@@ -151,12 +151,18 @@ public static class InputHistoryService
         Dictionary<string, Dictionary<DateTime, int>> result
     )
     {
+        // 键盘库里存的是原始键名（Right / Left Windows …），界面选中的是键帽 id（→ / LWin …），
+        // 所以查询时要把 id 展开成所有别名，否则方向键这类永远查不到。
+        var queryIds = source == InputSource.Keyboard
+            ? ids.SelectMany(Models.KeyboardKeyAlias.QueryNames).Distinct(StringComparer.Ordinal).ToList()
+            : ids;
+
         using var cmd = connection.CreateCommand();
         var parameters = new List<string>();
-        for (int i = 0; i < ids.Count; i++)
+        for (int i = 0; i < queryIds.Count; i++)
         {
             parameters.Add("@k" + i);
-            cmd.Parameters.AddWithValue("@k" + i, ids[i]);
+            cmd.Parameters.AddWithValue("@k" + i, queryIds[i]);
         }
 
         string slice = bucket == TrendBucket.Hour ? "13" : "10";
@@ -176,6 +182,8 @@ public static class InputHistoryService
         while (reader.Read())
         {
             string id = reader.GetString(0);
+            if (source == InputSource.Keyboard)
+                id = Models.KeyboardKeyAlias.ToId(id);
             string raw = reader.GetString(1);
             int count = reader.GetInt32(2);
             string token = tokenOf(id);
@@ -200,12 +208,15 @@ public static class InputHistoryService
     )
     {
         var ids = group.Select(k => k.Id).Distinct(StringComparer.Ordinal).ToList();
+        var queryIds = group.Key == InputSource.Keyboard
+            ? ids.SelectMany(Models.KeyboardKeyAlias.QueryNames).Distinct(StringComparer.Ordinal).ToList()
+            : ids;
         using var cmd = connection.CreateCommand();
         var parameters = new List<string>();
-        for (int i = 0; i < ids.Count; i++)
+        for (int i = 0; i < queryIds.Count; i++)
         {
             parameters.Add("@k" + i);
-            cmd.Parameters.AddWithValue("@k" + i, ids[i]);
+            cmd.Parameters.AddWithValue("@k" + i, queryIds[i]);
         }
 
         cmd.CommandText =
@@ -224,7 +235,11 @@ public static class InputHistoryService
             using var reader = cmd.ExecuteReader();
             while (reader.Read())
             {
-                string token = tokenOf(reader.GetString(0));
+                string token = tokenOf(
+                    group.Key == InputSource.Keyboard
+                        ? Models.KeyboardKeyAlias.ToId(reader.GetString(0))
+                        : reader.GetString(0)
+                );
                 string day = reader.GetString(1);
                 int hour = reader.GetInt32(2);
                 int count = reader.GetInt32(3);
@@ -255,12 +270,15 @@ public static class InputHistoryService
     )
     {
         var ids = group.Select(k => k.Id).Distinct(StringComparer.Ordinal).ToList();
+        var queryIds = group.Key == InputSource.Keyboard
+            ? ids.SelectMany(Models.KeyboardKeyAlias.QueryNames).Distinct(StringComparer.Ordinal).ToList()
+            : ids;
         using var cmd = connection.CreateCommand();
         var parameters = new List<string>();
-        for (int i = 0; i < ids.Count; i++)
+        for (int i = 0; i < queryIds.Count; i++)
         {
             parameters.Add("@k" + i);
-            cmd.Parameters.AddWithValue("@k" + i, ids[i]);
+            cmd.Parameters.AddWithValue("@k" + i, queryIds[i]);
         }
 
         cmd.CommandText =
@@ -279,7 +297,11 @@ public static class InputHistoryService
             using var reader = cmd.ExecuteReader();
             while (reader.Read())
             {
-                string token = tokenOf(reader.GetString(0));
+                string token = tokenOf(
+                    group.Key == InputSource.Keyboard
+                        ? Models.KeyboardKeyAlias.ToId(reader.GetString(0))
+                        : reader.GetString(0)
+                );
                 string day = reader.GetString(1);
                 int count = reader.GetInt32(2);
                 if (!result.TryGetValue(token, out var series))

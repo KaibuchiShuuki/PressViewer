@@ -210,36 +210,7 @@ public partial class KeyboardHeatmapView : UserControl
     private static Color BorderIdle => ThemeService.Blend(ThemeService.HeatIdle, ThemeService.MutedInk, 0.35);
 
     /// <summary>实际键名（GetKeyNameText 的返回值）→ 键帽 id。左右修饰键分开记。</summary>
-    private static readonly Dictionary<string, string> Alias = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ["Left Windows"] = "LWin",
-        ["Right Windows"] = "RWin",
-        ["Windows"] = "LWin",
-        ["Shift"] = "LShift",
-        ["Right Shift"] = "RShift",
-        ["Ctrl"] = "LCtrl",
-        ["Right Ctrl"] = "RCtrl",
-        ["Control"] = "LCtrl",
-        ["Alt"] = "LAlt",
-        ["Right Alt"] = "RAlt",
-        ["Caps Lock"] = "Caps",
-        ["Escape"] = "Esc",
-        ["Print Screen"] = "PrtSc",
-        ["Scroll Lock"] = "ScrLk",
-        ["Insert"] = "Ins",
-        ["Delete"] = "Del",
-        ["Page Up"] = "PgUp",
-        ["Page Down"] = "PgDn",
-        ["Num Lock"] = "Num",
-        ["Up"] = "↑",
-        ["Down"] = "↓",
-        ["Left"] = "←",
-        ["Right"] = "→",
-        ["上"] = "↑",
-        ["下"] = "↓",
-        ["左"] = "←",
-        ["右"] = "→",
-    };
+    private static string ToKeyId(string rawName) => Models.KeyboardKeyAlias.ToId(rawName);
 
     private static (Color background, Color foreground) Heat(double t) =>
         ThemeService.HeatFromT(t);
@@ -255,7 +226,7 @@ public partial class KeyboardHeatmapView : UserControl
         {
             if (string.IsNullOrWhiteSpace(item.Key))
                 continue;
-            string id = Alias.TryGetValue(item.Key, out var mapped) ? mapped : item.Key;
+            string id = ToKeyId(item.Key);
             counts[id] = counts.GetValueOrDefault(id) + item.Count;
         }
 
