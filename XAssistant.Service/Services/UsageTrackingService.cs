@@ -59,6 +59,20 @@ public class UsageTrackingService : BackgroundService
         _todaySeconds = LoadTodaySeconds();
 
         SystemEvents.PowerModeChanged += OnPowerModeChanged;
+
+        // 服务在 Session 0，SystemEvents 收不到用户会话的电源广播，这里再走一遍系统级回调。
+        PowerMonitor.Suspended += OnSystemSuspended;
+        PowerMonitor.Resumed += OnSystemResumed;
+        PowerMonitor.DisplayStateChanged += OnDisplayStateChanged;
+        if (!PowerMonitor.Initialize())
+        {
+            _logger.LogWarning("电源 / 显示器通知注册失败，睡眠与合盖只能靠时间跳变兜底。");
+        }
+        else
+        {
+            _logger.LogInformation("电源与显示器通知已注册。");
+        }
+
         StartSession();
     }
 
@@ -188,26 +202,114 @@ public class UsageTrackingService : BackgroundService
 
     private volatile bool _isSuspended;
 
+    /// <summary>显示器灭（合盖 / 息屏 / 锁屏）期间不计时。</summary>
+    private volatile bool _displayOff;
+
+    /// <summary>电源与显示器事件只在回调里入队，真正的停表/写库放在主循环，避免卡住系统电源线程。</summary>
+    private enum PowerSignal
+    {
+        Suspend,
+        Resume,
+        DisplayOff,
+        DisplayOn,
+    }
+
+    private readonly Queue<PowerSignal> _powerSignals = new();
+    private readonly object _powerLock = new();
+
+    /// <summary>主程序每次查询今日时长时顺带上报「距离最后一次输入的秒数」。</summary>
+    private long _clientIdleSeconds = -1;
+
+    private DateTime _clientIdleAt = DateTime.MinValue;
+
+    /// <summary>上报值的有效期：主程序没在跑或已经退出时，回落到系统接口。</summary>
+    private const int ClientIdleTtlSeconds = 60;
+
     private void OnPowerModeChanged(object sender, PowerModeChangedEventArgs e)
     {
         if (e.Mode == PowerModes.Suspend)
-        {
-            _isSuspended = true;
-            StopSessionAndSave();
-            LogEvent("Suspend");
-            _logger.LogInformation("System suspending, session stopped and saved.");
-        }
+            QueuePowerSignal(PowerSignal.Suspend);
         else if (e.Mode == PowerModes.Resume)
+            QueuePowerSignal(PowerSignal.Resume);
+    }
+
+    private void OnSystemSuspended() => QueuePowerSignal(PowerSignal.Suspend);
+
+    private void OnSystemResumed() => QueuePowerSignal(PowerSignal.Resume);
+
+    private void OnDisplayStateChanged(bool displayOn) =>
+        QueuePowerSignal(displayOn ? PowerSignal.DisplayOn : PowerSignal.DisplayOff);
+
+    private void QueuePowerSignal(PowerSignal signal)
+    {
+        lock (_powerLock)
         {
-            _isSuspended = false;
-            CheckDayRollover();
-            LogEvent("Resume");
-            // 系统醒了不代表人就回来了，仍空闲就先不计时，等输入后再由 UpdateIdleState 续上
-            if (!_isIdle)
-                StartSession();
-            WriteHeartbeat(GetTodaySeconds());
-            _logger.LogInformation("System resumed.");
+            _powerSignals.Enqueue(signal);
         }
+    }
+
+    /// <summary>处理挂起 / 恢复 / 显示器开关：睡觉、合盖、息屏都不该算使用时长。</summary>
+    private void DrainPowerSignals()
+    {
+        while (true)
+        {
+            PowerSignal signal;
+            lock (_powerLock)
+            {
+                if (_powerSignals.Count == 0)
+                    return;
+                signal = _powerSignals.Dequeue();
+            }
+
+            switch (signal)
+            {
+                case PowerSignal.Suspend:
+                    if (_isSuspended)
+                        break;
+                    _isSuspended = true;
+                    StopSessionAndSave();
+                    LogEvent("Suspend");
+                    _logger.LogInformation("系统挂起，停止计时。");
+                    break;
+
+                case PowerSignal.Resume:
+                    if (!_isSuspended)
+                        break;
+                    _isSuspended = false;
+                    CheckDayRollover();
+                    LogEvent("Resume");
+                    // 醒来先当作人回来了，下一次输入检测再纠正
+                    _isIdle = false;
+                    TryStartSession();
+                    WriteHeartbeat(GetTodaySeconds());
+                    _logger.LogInformation("系统恢复，继续计时。");
+                    break;
+
+                case PowerSignal.DisplayOff:
+                    if (_displayOff)
+                        break;
+                    _displayOff = true;
+                    StopSessionAndSave();
+                    _logger.LogInformation("显示器关闭（合盖或息屏），停止计时。");
+                    break;
+
+                case PowerSignal.DisplayOn:
+                    if (!_displayOff)
+                        break;
+                    _displayOff = false;
+                    _isIdle = false;
+                    TryStartSession();
+                    _logger.LogInformation("显示器亮起，继续计时。");
+                    break;
+            }
+        }
+    }
+
+    /// <summary>只有在系统醒着、屏幕亮着、人也没走的时候才开表。</summary>
+    private void TryStartSession()
+    {
+        if (!_isSuspended && !_displayOff && !_isIdle)
+            StartSession();
     }
 
     private void CheckDayRollover()
@@ -451,7 +553,15 @@ public class UsageTrackingService : BackgroundService
 
             if (completed == connectionTask)
             {
-                // 管道连接成功
+                // 管道连接成功：主程序会先发一行 idle=<秒>，旧版客户端不发，
+                // 所以读取带超时，读不到就当没上报，绝不阻塞回复。
+                var reportedIdle = await ReadClientIdleAsync(server, stoppingToken);
+                if (reportedIdle >= 0)
+                {
+                    _clientIdleSeconds = reportedIdle;
+                    _clientIdleAt = DateTime.UtcNow;
+                }
+
                 try
                 {
                     var seconds = GetTodaySeconds();
@@ -498,31 +608,67 @@ public class UsageTrackingService : BackgroundService
         }
     }
 
-    /// <summary>把秒表里的时长落库，处理跨天，再按挂起 / 空闲状态决定是否重新计时。</summary>
+    /// <summary>
+    /// 读客户端发来的一行 `idle=&lt;秒&gt;`。返回 -1 表示没发、格式不对或超时（旧版客户端）。
+    /// </summary>
+    private static async Task<long> ReadClientIdleAsync(
+        NamedPipeServerStream server,
+        CancellationToken stoppingToken
+    )
+    {
+        try
+        {
+            var buffer = new byte[64];
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+            timeout.CancelAfter(TimeSpan.FromMilliseconds(300));
+            var read = await server.ReadAsync(buffer, 0, buffer.Length, timeout.Token);
+            if (read <= 0)
+                return -1;
+
+            var text = Encoding.UTF8.GetString(buffer, 0, read).Trim();
+            const string prefix = "idle=";
+            if (!text.StartsWith(prefix, StringComparison.Ordinal))
+                return -1;
+
+            return long.TryParse(text.AsSpan(prefix.Length), out var idle) && idle >= 0
+                ? idle
+                : -1;
+        }
+        catch (OperationCanceledException)
+        {
+            return -1;
+        }
+        catch (IOException)
+        {
+            return -1;
+        }
+        catch (ObjectDisposedException)
+        {
+            return -1;
+        }
+    }
+
+    /// <summary>把秒表里的时长落库，处理跨天，再按挂起 / 息屏 / 空闲状态决定是否重新计时。</summary>
     private void SaveSessionAndRestart()
     {
+        DrainPowerSignals();
         StopSessionAndSave();
         CheckDayRollover();
         UpdateIdleState();
-        if (!_isSuspended && !_isIdle)
-        {
-            StartSession();
-        }
-        else
-        {
-            _logger.LogDebug(
-                "Skipping session start because system is suspended or user is idle."
-            );
-        }
+        TryStartSession();
     }
 
     /// <summary>
     /// 按「最后一次输入」的间隔判断用户是否离开。离开超过阈值就停表并补一条 Suspend，
     /// 有人动键鼠后补 Resume 继续计时——否则通宵开着机整夜都会被算成使用时长。
+    /// 服务自己拿不到交互会话的输入时间（WTSINFOW.LastInputTime 在这台机器上恒为 0），
+    /// 所以优先用主程序随查询上报的秒数。
     /// </summary>
     private void UpdateIdleState()
     {
-        var idleSeconds = UserIdleDetector.IdleSeconds();
+        var idleSeconds = ReportedIdleSeconds();
+        if (idleSeconds < 0)
+            idleSeconds = UserIdleDetector.IdleSeconds();
         if (idleSeconds < 0)
             return; // 拿不到输入时间就沿用上一次的判断，不擅自停表
 
@@ -535,20 +681,35 @@ public class UsageTrackingService : BackgroundService
         {
             StopSessionAndSave();
             LogEvent("Suspend");
-            _logger.LogInformation("User idle for {Seconds}s, session paused.", idleSeconds);
+            _logger.LogInformation("无输入 {Seconds} 秒，暂停计时。", idleSeconds);
         }
         else
         {
             LogEvent("Resume");
-            StartSession();
+            TryStartSession();
             WriteHeartbeat(GetTodaySeconds());
-            _logger.LogInformation("User is back, session resumed.");
+            _logger.LogInformation("检测到新的输入，恢复计时。");
         }
+    }
+
+    /// <summary>主程序上报的空闲秒数；过期或没上报过时返回 -1。</summary>
+    private long ReportedIdleSeconds()
+    {
+        var reportedAt = _clientIdleAt;
+        if (reportedAt == DateTime.MinValue)
+            return -1;
+        if ((DateTime.UtcNow - reportedAt).TotalSeconds > ClientIdleTtlSeconds)
+            return -1;
+        return _clientIdleSeconds;
     }
 
     public override void Dispose()
     {
         SystemEvents.PowerModeChanged -= OnPowerModeChanged;
+        PowerMonitor.Suspended -= OnSystemSuspended;
+        PowerMonitor.Resumed -= OnSystemResumed;
+        PowerMonitor.DisplayStateChanged -= OnDisplayStateChanged;
+        PowerMonitor.Shutdown();
         StopSessionAndSave();
         LogEvent("ServiceStopped");
         base.Dispose();

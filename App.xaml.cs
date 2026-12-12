@@ -46,6 +46,9 @@ public partial class App : System.Windows.Application
     private ILogger<App>? _appLogger;
     private bool _isDataSaved;
 
+    /// <summary>给统计服务上报空闲秒数的常驻定时器。</summary>
+    private IDisposable? _usageIdleReporter;
+
     public App()
     {
         // 托盘应用：只有托盘「退出」才结束进程。静默启动时没有可见窗口，
@@ -242,6 +245,10 @@ public partial class App : System.Windows.Application
         LocalModules.AttachAll(provider);
 
         InitializeNotifyIcon(mainWindow);
+
+        // 统计服务在 Session 0 读不到交互会话的输入时间，由这里常驻上报空闲秒数：
+        // 连续十分钟没输入服务端就停表；和用户打开哪个页面无关。
+        _usageIdleReporter = UsageTrackerClient.StartReporter();
     }
 
     /// <summary>
@@ -501,6 +508,7 @@ public partial class App : System.Windows.Application
         // 防止重复保存（如果已经通过 SessionEnding 或 ShutdownApplication 保存过）
         SaveDataAndStopTracker();
 
+        _usageIdleReporter?.Dispose();
         _notifyIcon?.Dispose();
         // 移除事件订阅，避免内存泄漏
         SystemEvents.SessionEnding -= OnSessionEnding;

@@ -1,8 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
 using System.IO;
-using System.IO.Pipes;
-using System.Text;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Brush = System.Windows.Media.Brush;
@@ -39,7 +37,6 @@ public partial class UsageViewModel : ViewModelBase
         }
         return LegacyDbPath;
     }
-    private const string PipeName = "UsageTrackerPipe";
     private readonly DispatcherTimer _refreshTimer;
     private readonly ILogger<UsageViewModel> _logger;
     private readonly IConfigurationService _config;
@@ -813,12 +810,10 @@ public partial class UsageViewModel : ViewModelBase
 
     private static async Task<long> GetTodaySecondsFromPipeAsync()
     {
-        using var client = new NamedPipeClientStream(".", PipeName, PipeDirection.In);
-        await client.ConnectAsync(2000);
-        var buffer = new byte[256];
-        var bytesRead = await client.ReadAsync(buffer, 0, buffer.Length);
-        var data = Encoding.UTF8.GetString(buffer, 0, bytesRead);
-        return long.Parse(data);
+        // 常驻上报在 App 启动时就已经在跑（Services/UsageTrackerClient.cs），
+        // 这里只是问一次今日秒数；顺带把当前空闲秒数再报一遍。
+        var seconds = await UsageTrackerClient.ReportAsync();
+        return seconds > 0 ? seconds : 0;
     }
 
     private static long LoadTodaySecondsFromDb()

@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     构建并发布 PressViewer：publish 主程序与统计服务、打包 zip、创建 GitHub Release 并上传附件。
 
@@ -75,10 +75,21 @@ if ($LASTEXITCODE -ge 8) { throw "打包主程序失败（robocopy $LASTEXITCODE
 & robocopy $ServiceDir (Join-Path $root 'service') /E /XD data /XF *.pdb | Out-Null
 if ($LASTEXITCODE -ge 8) { throw "打包服务失败（robocopy $LASTEXITCODE）。" }
 
+Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
-[IO.Compression.ZipFile]::CreateFromDirectory($stage, $zipPath, [IO.Compression.CompressionLevel]::Optimal, $true)
+$zipStream = [IO.File]::Open($zipPath, [IO.FileMode]::Create)
+$archive = New-Object IO.Compression.ZipArchive($zipStream, [IO.Compression.ZipArchiveMode]::Create)
+$entryCount = 0
+foreach ($file in (Get-ChildItem -Path $stage -Recurse -File)) {
+    $relative = $file.FullName.Substring($stage.Length + 1).Replace('\', '/')
+    [IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
+        $archive, $file.FullName, $relative, [IO.Compression.CompressionLevel]::Optimal) | Out-Null
+    $entryCount++
+}
+$archive.Dispose()
+$zipStream.Dispose()
 $zip = Get-Item $zipPath
-Write-Host ("打包完成：{0}（{1:N0} 字节）" -f $zipPath, $zip.Length)
+Write-Host ("打包完成：{0}（{1:N0} 字节，{2} 个文件）" -f $zipPath, $zip.Length, $entryCount)
 
 if ($SkipUpload) { return }
 

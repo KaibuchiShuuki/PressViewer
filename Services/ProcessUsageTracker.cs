@@ -32,21 +32,24 @@ public sealed class ProcessUsageTracker : IDisposable
     [DllImport("user32.dll")]
     private static extern bool GetLastInputInfo(ref LASTINPUTINFO plii);
 
-    /// <summary>距离最后一次键盘/鼠标输入过了多少秒；取不到时按「在用」处理。</summary>
-    private static long UserIdleSeconds()
+    /// <summary>
+    /// 距离最后一次键盘/鼠标输入过了多少秒；取不到时返回 -1（调用方按「未知 / 在用」处理）。
+    /// 统计服务跑在 Session 0 拿不到交互会话的输入时间，所以查询今日时长时顺带上报这个值。
+    /// </summary>
+    internal static long UserIdleSeconds()
     {
         try
         {
             var info = new LASTINPUTINFO { cbSize = (uint)Marshal.SizeOf<LASTINPUTINFO>() };
             if (!GetLastInputInfo(ref info))
-                return 0;
+                return -1;
             // dwTime 是 32 位系统运行毫秒，减出来会回绕，所以用 unchecked 的差值
             var idleMs = unchecked((uint)Environment.TickCount - info.dwTime);
             return idleMs / 1000;
         }
         catch
         {
-            return 0;
+            return -1;
         }
     }
 
