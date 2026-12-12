@@ -40,7 +40,7 @@
 
 ## 下载与运行
 
-1. 到 [Releases](https://github.com/KaibuchiShuuki/PressViewer/releases/latest) 下载 `PressViewer-1.1.5-win-x64.zip`（自包含 .NET 10，不需要额外安装运行时）。
+1. 到 [Releases](https://github.com/KaibuchiShuuki/PressViewer/releases/latest) 下载 `PressViewer-1.1.4.1-win-x64.zip`（自包含 .NET 10，不需要额外安装运行时）。
 2. 解压到任意目录（例如 `D:\soft\PressViewer`）。
 3. 运行 `PressViewer.exe`。**程序需要管理员权限**，启动时会出现一次 UAC 提示；同意后首次启动会在程序目录下创建 `data/`，并从旧版本（XAssistant / PressViewer）的 `%APPDATA%` 复制已有记录。
 
